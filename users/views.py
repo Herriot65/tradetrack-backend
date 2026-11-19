@@ -1,5 +1,3 @@
-from django.shortcuts import render
-
 from rest_framework import generics, status
 from rest_framework.response import Response
 from rest_framework.permissions import AllowAny, IsAuthenticated
@@ -10,18 +8,34 @@ from .authentication import auth_phase, attach_auth_timings
 from rest_framework.views import APIView
 from django.contrib.auth import authenticate
 
-from rest_framework_simplejwt.tokens import RefreshToken
+from .sessions import (enforce_csrf, start_session, refresh_session, clear_cookie,
+                       revoke_cookie_session, RecentAuthentication)
+from django.middleware.csrf import get_token
+from django.utils import timezone
+from rest_framework.exceptions import PermissionDenied
+from rest_framework.throttling import ScopedRateThrottle
 
 class RegisterView(generics.CreateAPIView):
     serializer_class = RegisterSerializer
     permission_classes = [AllowAny]
     authentication_classes = []
     
-class LoginView(APIView):
+class BrowserAuthView(APIView):
+    def finalize_response(self, request, response, *args, **kwargs):
+        response = super().finalize_response(request, response, *args, **kwargs)
+        response["Cache-Control"] = "no-store"
+        return response
+
+
+class LoginView(BrowserAuthView):
     permission_classes = [AllowAny]
     authentication_classes = []
 
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "login"
+
     def post(self, request):
+        enforce_csrf(request)
         email = request.data.get("email")
         password = request.data.get("password")
 
@@ -34,15 +48,10 @@ class LoginView(APIView):
             ))
 
         with auth_phase(request, "session"):
-            refresh = RefreshToken.for_user(user)
-            payload = {
-                "access": str(refresh.access_token),
-                "refresh": str(refresh),
-                "user": UserSerializer(user).data,
-            }
-        return attach_auth_timings(request, Response(payload))
+            response = start_session(request, user)
+        return attach_auth_timings(request, response)
 
-class MeView(APIView):
+class MeView(BrowserAuthView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
@@ -50,34 +59,92 @@ class MeView(APIView):
         return Response(serializer.data)
 
     def patch(self, request):
+        if {"first_name", "last_name"} & request.data.keys() and not RecentAuthentication().has_permission(request, self):
+            raise PermissionDenied(RecentAuthentication.message, code="reauthentication_required")
         serializer = UserSerializer(request.user, data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
         serializer.save()
         return Response(serializer.data)
     
-class LogoutView(APIView):
-    permission_classes = [IsAuthenticated]
+class CsrfView(BrowserAuthView):
+    permission_classes = [AllowAny]
+    authentication_classes = []
 
-    def post(self, request):
-        try:
-            refresh_token = request.data["refresh"]
-            token = RefreshToken(refresh_token)
-            token.blacklist()
-
-            return Response({"detail": "Logged out"})
-        except Exception:
-            return Response(
-                {"detail": "Invalid token"},
-                status=status.HTTP_400_BAD_REQUEST
-            )
+    def get(self, request):
+        response = Response({"csrfToken": get_token(request)})
+        response["Cache-Control"] = "no-store"
+        return response
 
 
-class GoogleLoginView(APIView):
-    """Exchange a verified Google identity for the platform's own JWT session."""
+class RefreshView(BrowserAuthView):
+    def get_authenticate_header(self, request):
+        return 'Bearer realm="api"'
+
     permission_classes = [AllowAny]
     authentication_classes = []
 
     def post(self, request):
+        enforce_csrf(request)
+        return refresh_session(request)
+
+
+class LogoutView(BrowserAuthView):
+    permission_classes = [AllowAny]
+    authentication_classes = []
+
+    def post(self, request):
+        enforce_csrf(request)
+        revoke_cookie_session(request)
+        return clear_cookie(Response({"detail": "Logged out"}))
+
+
+class ReauthenticateView(BrowserAuthView):
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "reauthenticate"
+
+    def post(self, request):
+        enforce_csrf(request)
+        password = request.data.get("password")
+        credential = request.data.get("credential")
+        valid = False
+        if isinstance(password, str) and password and request.user.has_usable_password():
+            valid = request.user.check_password(password)
+        elif isinstance(credential, str) and credential and len(credential) <= 16384:
+            from .google_auth import verify_google_token, GoogleUnavailable
+            try:
+                claims = verify_google_token(credential)
+                valid = (claims["sub"] == request.user.google_sub and
+                         timezone.now().timestamp() - 300 <= claims["iat"] <= timezone.now().timestamp() + 30)
+            except GoogleUnavailable:
+                return Response({"detail": "Google sign-in is temporarily unavailable. Please try again."}, status=503)
+            except (ValueError, TypeError, KeyError):
+                pass
+        if not valid:
+            return Response({"detail": "Could not confirm your identity. Please try again."}, status=400)
+        request.auth_session.reauthenticated_at = timezone.now()
+        request.auth_session.save(update_fields=["reauthenticated_at"])
+        return Response({"detail": "Identity confirmed"}, headers={"Cache-Control": "no-store"})
+
+
+class LogoutAllView(BrowserAuthView):
+    permission_classes = [IsAuthenticated, RecentAuthentication]
+
+    def post(self, request):
+        enforce_csrf(request)
+        request.user.auth_sessions.all().delete()
+        return clear_cookie(Response({"detail": "Signed out on all devices"}))
+
+
+class GoogleLoginView(BrowserAuthView):
+    """Exchange a verified Google identity for the platform's own JWT session."""
+    permission_classes = [AllowAny]
+    authentication_classes = []
+
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "login"
+
+    def post(self, request):
+        enforce_csrf(request)
         from django.conf import settings
         from django.contrib.auth import get_user_model
         from django.db import transaction, IntegrityError
@@ -114,7 +181,7 @@ class GoogleLoginView(APIView):
                         )
                 if not user.is_active:
                     return Response({"detail": "This account is disabled."}, status=403)
-                refresh = RefreshToken.for_user(user)
+                response = start_session(request, user)
         except IntegrityError:
             return Response({"detail": "Please retry Google sign-in."}, status=409)
-        return Response({"access": str(refresh.access_token), "refresh": str(refresh), "user": UserSerializer(user).data})
+        return response

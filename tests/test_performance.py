@@ -47,7 +47,8 @@ def test_login_ignores_stale_session_and_reports_server_time():
     }, format='json')
     assert response.status_code == 200
     assert response.data['user']['id'] == user.id
-    assert response.data['access'] and response.data['refresh']
+    assert response.data['access'] and response.cookies['nexora_refresh']['httponly']
+    assert 'refresh' not in response.data
     assert float(response['Server-Timing'].split('app;dur=')[1]) >= 0
     rejected = client.post('/api/auth/login/', {
         'email': user.email, 'password': 'wrong-password',

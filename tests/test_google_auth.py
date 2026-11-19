@@ -24,7 +24,8 @@ def test_signup_signin_session_and_disabled(identity):
         assert response.status_code == 200
         user = User.objects.get(google_sub=identity["sub"])
         assert not user.has_usable_password()
-        assert client.post("/api/auth/google/", {"credential": "token"}).data["user"]["id"] == user.id
+        response = client.post("/api/auth/google/", {"credential": "token"})
+        assert response.data["user"]["id"] == user.id
         assert User.objects.count() == 1
         client.credentials(HTTP_AUTHORIZATION="Bearer " + response.data["access"])
         assert client.get("/api/auth/me/").status_code == 200

@@ -7,6 +7,7 @@ from django.contrib.auth.hashers import get_hasher, make_password
 from django.core.management import call_command
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
+from django.test import override_settings
 from rest_framework.test import APIClient
 
 User = get_user_model()
@@ -60,8 +61,8 @@ def test_legacy_login_upgrades_once_and_retains_a_valid_session(legacy):
     assert second["Cache-Control"] == "no-store"
     client.credentials(HTTP_AUTHORIZATION=f"Bearer {second.data['access']}")
     assert client.get("/api/auth/me/").data["id"] == user.id
-    assert client.post("/api/auth/logout/", {"refresh": second.data["refresh"]}, format="json").status_code == 200
-    assert APIClient().post("/api/auth/refresh/", {"refresh": second.data["refresh"]}, format="json").status_code == 401
+    assert client.post("/api/auth/logout/", {}, format="json").status_code == 200
+    assert client.post("/api/auth/refresh/", {}, format="json").status_code == 401
 
 
 @pytest.mark.django_db
@@ -96,6 +97,7 @@ def test_failed_legacy_password_is_not_rewritten():
 
 
 @pytest.mark.django_db
+@override_settings(CORS_ALLOWED_ORIGINS=["https://tradetrack-frontend-psi.vercel.app"])
 def test_browser_can_read_timing_header():
     response = APIClient().post("/api/auth/login/", {"email": "missing@example.invalid", "password": PASSWORD},
                                 format="json", HTTP_ORIGIN="https://tradetrack-frontend-psi.vercel.app")

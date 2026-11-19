@@ -163,13 +163,13 @@ CORS_ALLOWED_ORIGINS = [
     for o in os.environ.get("CORS_ALLOWED_ORIGINS", "http://localhost:5173").split(",")
     if o.strip()
 ]
-# Vercel preview deployments use a new hostname for each deployment. Keep their
-# HTTPS origins usable without requiring a Render environment change per preview.
+# Credentialed browser origins must be explicitly trusted. Do not allow all
+# Vercel tenants; list only this project’s production/preview origins.
 CORS_ALLOWED_ORIGIN_REGEXES = [
     pattern.strip()
     for pattern in os.environ.get(
         "CORS_ALLOWED_ORIGIN_REGEXES",
-        r"^https://([a-z0-9-]+\.)*vercel\.app$",
+        "",
     ).split(",")
     if pattern.strip()
 ]
@@ -200,7 +200,7 @@ SUPABASE_SCREENSHOTS_BUCKET = "trade-screenshots"
 
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": (
-        "rest_framework_simplejwt.authentication.JWTAuthentication",
+        "users.sessions.SessionJWTAuthentication",
     ),
     "DEFAULT_PERMISSION_CLASSES": (
         "rest_framework.permissions.IsAuthenticated",
@@ -212,14 +212,16 @@ REST_FRAMEWORK = {
     ),
     "DEFAULT_PAGINATION_CLASS": "core.pagination.JournalPagination",
     "PAGE_SIZE": 20,
+    "DEFAULT_THROTTLE_RATES": {"login": "20/minute", "reauthenticate": "5/minute"},
 }
 
 from datetime import timedelta
 
 SIMPLE_JWT = {
-    "ACCESS_TOKEN_LIFETIME": timedelta(days=2),
+    "ACCESS_TOKEN_LIFETIME": timedelta(minutes=15),
     "REFRESH_TOKEN_LIFETIME": timedelta(days=7),
 
+    "CHECK_REVOKE_TOKEN": True,
     "ROTATE_REFRESH_TOKENS": True,
     "BLACKLIST_AFTER_ROTATION": True,
 
@@ -232,3 +234,17 @@ GOOGLE_CLIENT_ID = os.environ.get("GOOGLE_CLIENT_ID", "")
 # AI credentials stay on the server. API billing is separate from ChatGPT.
 COACH_API_KEY = os.environ.get("OPENAI_API_KEY", "")
 COACH_MODEL = os.environ.get("COACH_MODEL", "gpt-4.1-mini")
+
+# Browser auth uses same-origin /api proxies in development and production.
+CORS_ALLOW_CREDENTIALS = True
+CSRF_TRUSTED_ORIGINS = [
+    origin.strip() for origin in os.environ.get(
+        "CSRF_TRUSTED_ORIGINS", ",".join(CORS_ALLOWED_ORIGINS)
+    ).split(",") if origin.strip()
+]
+AUTH_REFRESH_COOKIE = "nexora_refresh"
+AUTH_COOKIE_SECURE = os.environ.get("AUTH_COOKIE_SECURE", str(not DEBUG)) == "True"
+CSRF_COOKIE_SECURE = AUTH_COOKIE_SECURE
+CSRF_COOKIE_HTTPONLY = True
+CSRF_COOKIE_SAMESITE = "Lax"
+CSRF_COOKIE_PATH = "/api/auth/"
