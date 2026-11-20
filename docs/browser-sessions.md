@@ -49,9 +49,12 @@ and the frontend removes legacy access/refresh localStorage entries.
 
 1. Set CORS_ALLOWED_ORIGINS and CSRF_TRUSTED_ORIGINS to the exact production
    frontend HTTPS origins (and any explicitly trusted preview/custom origins).
-   CSRF_TRUSTED_ORIGINS defaults to CORS_ALLOWED_ORIGINS if unset. Do not trust
-   all Vercel tenants. If using preview regexes for CORS, explicitly allow the
-   corresponding preview origins for CSRF as well.
+   CSRF_TRUSTED_ORIGINS defaults to CORS_ALLOWED_ORIGINS if unset. If using
+   preview regexes for CORS, explicitly allow the corresponding preview origins
+   for CSRF as well. The Frankfurt Render config currently trusts all HTTPS
+   `*.vercel.app` origins, which includes previews belonging to other Vercel
+   tenants; restrict this pattern to the project's deployment names if that is
+   not intended.
 2. Keep DEBUG=False and AUTH_COOKIE_SECURE=True in production. Use False only
    for local HTTP development. Configure VITE_API_BASE_URL=/api. Vercel's /api
    rewrite targets the existing backend; local Vite and Docker nginx proxy /api.

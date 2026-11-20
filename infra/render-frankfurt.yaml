@@ -54,3 +54,7 @@ services:
           name: tradetrack-backend
           type: web
           envVarKey: CORS_ALLOWED_ORIGINS
+      - key: CORS_ALLOWED_ORIGIN_REGEXES
+        value: '^https://([a-z0-9-]+\.)*vercel\.app$'
+      - key: CSRF_TRUSTED_ORIGINS
+        value: 'https://*.vercel.app'

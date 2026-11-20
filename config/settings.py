@@ -163,8 +163,8 @@ CORS_ALLOWED_ORIGINS = [
     for o in os.environ.get("CORS_ALLOWED_ORIGINS", "http://localhost:5173").split(",")
     if o.strip()
 ]
-# Credentialed browser origins must be explicitly trusted. Do not allow all
-# Vercel tenants; list only this project’s production/preview origins.
+# Credentialed browser origins can use an explicit regex for approved preview
+# hosts. Production deployments should scope this to the project's Vercel hosts.
 CORS_ALLOWED_ORIGIN_REGEXES = [
     pattern.strip()
     for pattern in os.environ.get(
