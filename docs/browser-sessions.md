@@ -77,3 +77,22 @@ Set PLAYWRIGHT_MODULE and CHROMIUM_PATH if using an external Playwright/browser
 installation. It verifies HttpOnly storage, CSRF, Remember me, reload restoration,
 multi-tab rotation/logout, immediate access revocation, confirmation before
 sign-out-all, and recovery from a failed logout.
+
+## Shared-database deployments
+
+Both Render services currently deploy the same main branch against the same
+PostgreSQL database. The users app overrides Django's migrate command to hold a
+transaction-level advisory lock on a separate connection before calculating the
+migration plan. Concurrent deploys wait, then read the committed migration
+history. This prevents a second deploy from trying to create a table already
+created by the first. Keeping the lock on its own transaction also supports
+transaction poolers and leaves non-atomic migrations free to run normally.
+
+The November 19 failure was a concurrent migration, not missing migration
+history: Ohio applied users.0006_authsession while Frankfurt was still planning
+it. The existing table, constraints, indexes and migration record were verified
+to match. No table deletion or fake migration was needed.
+
+users.0007_authsession_private_access enables PostgreSQL row-level security and
+revokes direct public/anon/authenticated access to the browser-session table.
+Django's owner connection continues to manage sessions through the API.
