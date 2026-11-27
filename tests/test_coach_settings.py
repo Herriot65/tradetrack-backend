@@ -128,3 +128,44 @@ def test_encryption_rotation_and_unreadable_key(account, settings):
     assert "personal-key" not in str(response.data)
     client.patch(URL, {"provider": "groq", "api_key": "new-key"}, format="json")
     assert connection_for(journal.user).api_key == "new-key"
+
+
+@pytest.mark.django_db
+def test_connection_test_uses_saved_key_and_sends_no_journal_data(account):
+    journal, client = account
+    client.patch(URL, {"provider": "groq", "model": "test/model", "api_key": "secret-key"}, format="json")
+    with patch("httpx.Client") as provider:
+        provider.return_value.__enter__.return_value.post.return_value = SimpleNamespace(is_error=False, json=lambda: {"choices": [{"message": {"content": "OK"}}]})
+        response = client.post(f"{URL}connection-test/", {"ignored": "never sent"}, format="json")
+    assert response.status_code == 200 and response.data["ok"] is True
+    call = provider.return_value.__enter__.return_value.post.call_args
+    assert call.args[0] == "https://api.groq.com/openai/v1/chat/completions"
+    assert call.kwargs["headers"]["Authorization"] == "Bearer secret-key"
+    assert call.kwargs["json"] == {"model": "test/model", "messages": [{"role": "user", "content": "Reply OK."}], "max_completion_tokens": 1}
+    assert journal.name not in str(call.kwargs["json"]) and "secret-key" not in str(response.data)
+
+
+@pytest.mark.django_db
+def test_connection_test_requires_saved_key_and_sanitizes_provider_error(account):
+    _, client = account
+    missing = client.post(f"{URL}connection-test/", {}, format="json")
+    assert missing.status_code == 400 and missing.data["ok"] is False
+    client.patch(URL, {"provider": "groq", "api_key": "keep-secret"}, format="json")
+    response = SimpleNamespace(is_error=True, status_code=401, json=lambda: {"error": {"message": "keep-secret invalid"}})
+    with patch("httpx.Client") as provider:
+        provider.return_value.__enter__.return_value.post.return_value = response
+        result = client.post(f"{URL}connection-test/", {}, format="json")
+    assert result.status_code == 200 and result.data["ok"] is False
+    assert result.data["code"] == "coach_provider_auth" and "keep-secret" not in str(result.data)
+
+
+@pytest.mark.django_db
+def test_connection_test_has_its_own_rate_limit(account):
+    _, client = account
+    client.patch(URL, {"provider": "groq", "api_key": "test-key"}, format="json")
+    with patch("httpx.Client") as provider:
+        provider.return_value.__enter__.return_value.post.return_value = SimpleNamespace(is_error=False, json=lambda: {"choices": [{"message": {"content": "OK"}}]})
+        for _ in range(10):
+            assert client.post(f"{URL}connection-test/", {}, format="json").data["ok"]
+        assert client.post(f"{URL}connection-test/", {}, format="json").status_code == 429
+        assert provider.return_value.__enter__.return_value.post.call_count == 10

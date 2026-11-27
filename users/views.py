@@ -217,3 +217,47 @@ class AICoachSettingsView(BrowserAuthView):
                 saved.encrypted_keys.pop(provider, None)
             saved.save()
         return Response(public_settings(request.user))
+
+    def post(self, request):
+        """Verify provider access with a tiny prompt and no journal data."""
+        import httpx
+        from django.utils import timezone
+        from rest_framework.throttling import UserRateThrottle
+        from .coach_settings import connection_for
+        from core.coach import provider_failure
+
+        class ConnectionTestThrottle(UserRateThrottle):
+            rate = "10/hour"
+            scope = "coach_connection_test"
+
+        throttle = ConnectionTestThrottle()
+        if not throttle.allow_request(request, self):
+            return Response({"detail": "Connection tests are limited to 10 per hour."}, status=429)
+        try:
+            connection = connection_for(request.user)
+        except ValueError:
+            return Response({"ok": False, "message": "The saved key could not be read. Save it again in Settings."}, status=503)
+        if not connection.api_key:
+            return Response({"ok": False, "message": "No API key is configured for this provider."}, status=400)
+        endpoint = {
+            "openai": "https://api.openai.com/v1/chat/completions",
+            "gemini": "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+            "groq": "https://api.groq.com/openai/v1/chat/completions",
+        }[connection.provider]
+        body = {"model": connection.model, "messages": [{"role": "user", "content": "Reply OK."}], "max_completion_tokens": 1}
+        if connection.provider == "gemini":
+            body["max_tokens"] = body.pop("max_completion_tokens")
+        try:
+            with httpx.Client(timeout=15) as client:
+                response = client.post(endpoint, headers={"Authorization": f"Bearer {connection.api_key}"}, json=body)
+            if response.is_error:
+                failure = provider_failure(response)
+                return Response({"ok": False, "code": failure.code, "message": str(failure)}, status=200)
+            message = response.json()["choices"][0]["message"]
+            if not isinstance(message.get("content"), str) or not message["content"].strip():
+                return Response({"ok": False, "code": "coach_provider_request", "message": "The provider returned no test response."})
+            return Response({"ok": True, "provider": connection.provider, "model": connection.model, "tested_at": timezone.now(), "message": "Connection successful. Your key and model are working."})
+        except httpx.TimeoutException:
+            return Response({"ok": False, "code": "coach_provider_timeout", "message": "The provider took too long to respond. Try again shortly."})
+        except (httpx.HTTPError, ValueError, KeyError, IndexError, TypeError):
+            return Response({"ok": False, "code": "coach_provider_unavailable", "message": "Could not complete the connection test. Check the provider and try again."})
