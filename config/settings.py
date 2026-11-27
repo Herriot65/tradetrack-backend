@@ -232,18 +232,25 @@ SIMPLE_JWT = {
 GOOGLE_CLIENT_ID = os.environ.get("GOOGLE_CLIENT_ID", "")
 
 # AI credentials stay on the server. Select one provider for chat and tasks.
-COACH_PROVIDER = os.environ.get("COACH_PROVIDER", "openai").strip().lower()
+COACH_PROVIDER = os.environ.get("COACH_PROVIDER", "").strip().lower() or (
+    "gemini" if os.environ.get("GEMINI_API_KEY", "").strip() else "openai"
+)
 _COACH_DEFAULTS = {
     "openai": ("OPENAI_API_KEY", "gpt-4.1-mini"),
-    "gemini": ("GEMINI_API_KEY", "gemini-2.5-flash"),
+    "gemini": ("GEMINI_API_KEY", "gemini-3.5-flash-lite"),
     "groq": ("GROQ_API_KEY", "qwen/qwen3.8-27b"),
 }
 if COACH_PROVIDER not in _COACH_DEFAULTS:
     from django.core.exceptions import ImproperlyConfigured
     raise ImproperlyConfigured("COACH_PROVIDER must be openai, gemini, or groq")
 _coach_key_variable, _coach_default_model = _COACH_DEFAULTS[COACH_PROVIDER]
-COACH_API_KEY = os.environ.get(_coach_key_variable, "")
+COACH_API_KEY = os.environ.get(_coach_key_variable, "").strip()
 COACH_MODEL = os.environ.get("COACH_MODEL", "").strip() or _coach_default_model
+COACH_API_URL = {
+    "openai": "https://api.openai.com/v1/chat/completions",
+    "gemini": "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+    "groq": "https://api.groq.com/openai/v1/chat/completions",
+}[COACH_PROVIDER]
 
 # Browser auth uses same-origin /api proxies in development and production.
 CORS_ALLOW_CREDENTIALS = True

@@ -101,7 +101,7 @@ def test_chat_and_scheduled_runs_use_personal_credentials(account, settings):
     assert status.data == {"configured": True, "provider": "groq", "model": "custom/groq", "persistent_memory": False}
     task = CoachTask.objects.create(journal=journal, title="Check in", instructions="Prepare my session", configuration={"period": "week"}, frequency="once", start_date="2099-01-01", local_time="09:00", timezone="UTC")
     with patch("core.coach.httpx.Client") as provider:
-        provider.return_value.__enter__.return_value.post.return_value = SimpleNamespace(raise_for_status=lambda: None, json=lambda: {"choices": [{"message": {"content": "Prepare your plan."}}]})
+        provider.return_value.__enter__.return_value.post.return_value = SimpleNamespace(status_code=200, raise_for_status=lambda: None, json=lambda: {"choices": [{"message": {"content": "Prepare your plan."}}]})
         assert client.post(f"/api/journals/{journal.pk}/coach/chat/", {"instructions": "Prepare my session"}, format="json").status_code == 200
         run = run_task(task.pk)
         assert run.status == "completed"

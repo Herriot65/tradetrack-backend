@@ -60,10 +60,11 @@ the provider when generating an answer; saving settings makes no paid call.
    | Provider | `COACH_PROVIDER` | Secret variable | Default model |
    | --- | --- | --- | --- |
    | Groq | `groq` | `GROQ_API_KEY` | `qwen/qwen3.8-27b` |
-   | Gemini | `gemini` | `GEMINI_API_KEY` | `gemini-2.5-flash` |
+   | Gemini | `gemini` | `GEMINI_API_KEY` | `gemini-3.5-flash-lite` |
    | OpenAI | `openai` | `OPENAI_API_KEY` | `gpt-4.1-mini` |
 
-   OpenAI remains the default when `COACH_PROVIDER` is absent. Blank or absent
+   When `COACH_PROVIDER` is absent, a configured Gemini key selects Gemini;
+   otherwise OpenAI is used. Blank or absent
    `COACH_MODEL` selects the provider's default. When switching providers,
    replace or clear an existing model override to avoid sending the old
    provider's model name to the new API. Only the selected provider's key is
@@ -134,10 +135,15 @@ before calling the provider, so overlapping workers cannot bill twice for the
 same due execution. Missed occurrences collapse into one run with current data.
 Manual execution does not advance the schedule and can run a paused task. Runs
 are synchronous in the web request/command; allow up to five minutes in your
-web server and reverse proxy. The default single-process command handles up to
+web server and reverse proxy. The checked-in `gunicorn.conf.py` sets a
+330-second worker timeout (override with `GUNICORN_TIMEOUT`); the browser waits
+300 seconds. The default single-process command handles up to
 100 due tasks per invocation. A queue worker is a future scaling improvement.
 
-Failures remain visible and are not immediately retried. A process killed after
+Explicit provider HTTP 502/503/504 failures receive one retry per response,
+within a 240-second generation budget. Timeouts, authentication failures, quota
+failures, and invalid requests are not retried automatically.
+Other failures remain visible and are not immediately retried. A process killed after
 claiming a task may leave a running record; a subsequent attempt after ten
 minutes marks it failed. This favors avoiding duplicate paid requests over
 transparent retries. On a subsequent scheduled occurrence the task runs again.

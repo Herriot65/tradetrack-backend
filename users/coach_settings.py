@@ -10,7 +10,7 @@ from .models import AICoachSettings
 
 PROVIDERS = {
     "openai": ("OpenAI", "gpt-4.1-mini"),
-    "gemini": ("Gemini", "gemini-2.5-flash"),
+    "gemini": ("Gemini", "gemini-3.5-flash-lite"),
     "groq": ("Groq", "qwen/qwen3.8-27b"),
 }
 

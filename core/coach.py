@@ -1,6 +1,7 @@
 """Read-only coach tools. Every tool is scoped to a server-resolved journal."""
 import json
 import logging
+import time as execution_time
 from datetime import datetime, time, timedelta
 from urllib.parse import urlparse
 from zoneinfo import ZoneInfo
@@ -17,7 +18,35 @@ SECTIONS = ("statistics", "strengths", "mistakes", "goals", "actions")
 
 
 class CoachUnavailable(Exception):
-    pass
+    def __init__(self, message, code="coach_unavailable"):
+        super().__init__(message)
+        self.code = code
+
+
+def provider_failure(response):
+    """Classify failures without exposing response bodies, keys or journal data."""
+    status = response.status_code
+    invalid_key = False
+    unsupported_region = False
+    if status == 400:
+        try:
+            error = response.json().get("error", {})
+            if isinstance(error, dict):
+                invalid_key = any(isinstance(item, dict) and item.get("reason") == "API_KEY_INVALID" for item in error.get("details", []) or [])
+                unsupported_region = "location is not supported" in str(error.get("message", "")).lower()
+        except (ValueError, TypeError):
+            pass
+    if status in (401, 403) or invalid_key:
+        return CoachUnavailable("The AI provider rejected the coach's API key or permissions. The AI connection needs to be checked.", "coach_provider_auth")
+    if status == 429:
+        return CoachUnavailable("The AI provider's quota or rate limit has been reached. Check the API project's quota and billing before trying again.", "coach_provider_quota")
+    if status == 404:
+        return CoachUnavailable("The coach's selected AI model is unavailable. The AI model configuration needs to be checked.", "coach_provider_model")
+    if unsupported_region:
+        return CoachUnavailable("The AI provider is not available from the backend's region.", "coach_provider_region")
+    if status in (400, 422):
+        return CoachUnavailable("The AI provider rejected the coach request format. The AI integration needs to be checked.", "coach_provider_request")
+    return CoachUnavailable("The AI provider is temporarily unavailable. Please try again shortly.", "coach_provider_unavailable")
 
 
 
@@ -151,25 +180,42 @@ def generate_reply(journal, instructions, configuration, history=None):
     )
     messages = [{"role": "system", "content": system}, *(history or []), {"role": "user", "content": instructions}]
     image_count = 0
-    gemini = connection.provider == "gemini"
     endpoint = {
         "openai": "https://api.openai.com/v1/chat/completions",
         "gemini": "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
         "groq": "https://api.groq.com/openai/v1/chat/completions",
     }[connection.provider]
+    deadline = execution_time.monotonic() + 240
+    outage_retried = False
     try:
         with httpx.Client(timeout=45) as client:
             for step in range(6):
-                request = {"model": connection.model, "messages": messages, "tools": tools, "tool_choice": "auto" if step < 5 else "none"}
-                request["max_tokens" if gemini else "max_completion_tokens"] = 1800 if configuration.get("detail") == "detailed" else 650
-                # Flash 2.5 can disable thinking so the bounded output budget
-                # remains available for the visible coaching response.
-                if gemini and connection.model in {"gemini-2.5-flash", "gemini-2.5-flash-lite"}:
-                    request["reasoning_effort"] = "none"
+                payload = {"model": connection.model, "messages": messages, "tools": tools, "tool_choice": "auto" if step < 5 else "none"}
+                if connection.provider == "gemini":
+                    # Gemini's compatible API uses max_tokens, including thinking.
+                    if connection.model in {"gemini-2.5-flash", "gemini-2.5-flash-lite"}:
+                        payload.update(max_tokens=1800 if configuration.get("detail") == "detailed" else 650, reasoning_effort="none")
+                    else:
+                        payload.update(max_tokens=8192 if configuration.get("detail") == "detailed" else 4096, reasoning_effort="low")
+                else:
+                    payload["max_completion_tokens"] = 1800 if configuration.get("detail") == "detailed" else 650
                 if connection.provider == "groq" and connection.model == "qwen/qwen3.8-27b":
-                    request["reasoning_effort"] = "none"
-                response = client.post(endpoint, headers={"Authorization": f"Bearer {connection.api_key}"}, json=request)
-                response.raise_for_status()
+                    payload["reasoning_effort"] = "none"
+                while True:
+                    remaining = deadline - execution_time.monotonic()
+                    if remaining <= 0:
+                        raise httpx.ReadTimeout("Coach generation budget exhausted")
+                    response = client.post(endpoint, headers={"Authorization": f"Bearer {connection.api_key}"}, json=payload, timeout=min(45, remaining))
+                    # Retry one explicit transient outage across the whole reply.
+                    # Never retry ambiguous connection timeouts, auth, quota or
+                    # request errors, or replay journal tools already executed.
+                    if response.status_code in (502, 503, 504) and not outage_retried and deadline - execution_time.monotonic() > 2:
+                        outage_retried = True
+                        logger.warning("AI coach retrying transient provider failure provider=%s status=%s", connection.provider, response.status_code)
+                        execution_time.sleep(1)
+                        continue
+                    response.raise_for_status()
+                    break
                 message = response.json()["choices"][0]["message"]
                 calls = message.get("tool_calls") or []
                 if not calls:
@@ -177,8 +223,6 @@ def generate_reply(journal, instructions, configuration, history=None):
                     if not output:
                         raise ValueError("Empty model response")
                     return {"output": output, "evidence": list(evidence.values()), "screenshots_analyzed": image_count}
-                # Preserve Gemini thought signatures, including nested tool-call
-                # extra_content, when returning function results to the model.
                 messages.append({key: message[key] for key in ("role", "content", "tool_calls", "extra_content") if key in message})
                 for call in calls[:8]:
                     try:
@@ -197,6 +241,13 @@ def generate_reply(journal, instructions, configuration, history=None):
                         content += [{"type": "text", "text": f"Trade #{item['trade_id']} · {item.get('section', '')}"}, {"type": "image_url", "image_url": {"url": item["url"], "detail": "low"}}]
                     messages.append({"role": "user", "content": content})
                     image_count = len(images)
+    except httpx.HTTPStatusError as error:
+        failure = provider_failure(error.response)
+        logger.warning("AI coach provider failure provider=%s status=%s code=%s", connection.provider, error.response.status_code, failure.code)
+        raise failure from None
+    except httpx.TimeoutException:
+        logger.warning("AI coach provider timeout provider=%s", connection.provider)
+        raise CoachUnavailable("The AI provider took too long to respond. Try a shorter question or a narrower period.", "coach_provider_timeout") from None
     except (httpx.HTTPError, ValueError, KeyError, IndexError, TypeError):
         logger.warning("AI coach provider request failed", exc_info=False)
         raise CoachUnavailable("The AI provider could not complete this request. Check the server API configuration or try again later.") from None

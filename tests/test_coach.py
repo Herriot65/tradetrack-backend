@@ -118,7 +118,7 @@ def test_tool_loop_and_evidence(journal, settings, provider_name):
         first["tool_calls"][0]["extra_content"] = {"google": {"thought_signature": "opaque-signature"}}
     final = {"role": "assistant", "content": f"Check Trade #{trade.pk}."}
     with patch("core.coach.httpx.Client") as provider:
-        provider.return_value.__enter__.return_value.post.side_effect = [SimpleNamespace(raise_for_status=lambda: None, json=lambda: {"choices": [{"message": first}]}), SimpleNamespace(raise_for_status=lambda: None, json=lambda: {"choices": [{"message": final}]})]
+        provider.return_value.__enter__.return_value.post.side_effect = [SimpleNamespace(status_code=200, raise_for_status=lambda: None, json=lambda: {"choices": [{"message": first}]}), SimpleNamespace(status_code=200, raise_for_status=lambda: None, json=lambda: {"choices": [{"message": final}]})]
         result = generate_reply(journal, "Analyze my trades", {"period": "week"})
         sent = provider.return_value.__enter__.return_value.post.call_args
         expected_host = {"gemini": "generativelanguage.googleapis.com/v1beta/openai", "groq": "api.groq.com/openai/v1", "openai": "api.openai.com/v1"}[provider_name]
@@ -310,8 +310,8 @@ def test_connection_status_contains_no_credentials(client, journal, settings, pr
 
 
 @pytest.mark.parametrize("provider_name,model,expected_key,expected_model", [
-    (None, None, "openai-test", "gpt-4.1-mini"),
-    ("gemini", "", "gemini-test", "gemini-2.5-flash"),
+    (None, None, "gemini-test", "gemini-3.5-flash-lite"),
+    ("gemini", "", "gemini-test", "gemini-3.5-flash-lite"),
     ("gemini", "gemini-2.5-flash-lite", "gemini-test", "gemini-2.5-flash-lite"),
     ("openai", "", "openai-test", "gpt-4.1-mini"),
     ("groq", "", "groq-test", "qwen/qwen3.8-27b"),
@@ -333,7 +333,7 @@ def test_provider_environment_defaults(monkeypatch, provider_name, model, expect
     # Local developer secrets must not influence environment-resolution tests.
     with patch("dotenv.load_dotenv"):
         resolved = runpy.run_path(str(Path(__file__).resolve().parents[1] / "config/settings.py"))
-    assert resolved["COACH_PROVIDER"] == (provider_name or "openai")
+    assert resolved["COACH_PROVIDER"] == (provider_name or "gemini")
     assert resolved["COACH_API_KEY"] == expected_key
     assert resolved["COACH_MODEL"] == expected_model
 
@@ -357,7 +357,7 @@ def test_groq_screenshot_tool_round_trip(journal, settings):
     def post(endpoint, **kwargs):
         requests.append(deepcopy(kwargs["json"]))
         message = messages[len(requests) - 1]
-        return SimpleNamespace(raise_for_status=lambda: None, json=lambda: {"choices": [{"message": message}]})
+        return SimpleNamespace(status_code=200, raise_for_status=lambda: None, json=lambda: {"choices": [{"message": message}]})
 
     with patch("core.coach.httpx.Client") as provider:
         provider.return_value.__enter__.return_value.post.side_effect = post
@@ -368,3 +368,126 @@ def test_groq_screenshot_tool_round_trip(journal, settings):
     content = requests[1]["messages"][-1]["content"]
     assert any(part.get("image_url", {}).get("url") == image_url for part in content)
     assert requests[1]["messages"][-2]["tool_call_id"] == "shot1"
+
+
+@pytest.mark.parametrize("environment,provider,model,key", [
+    ({}, "openai", "gpt-4.1-mini", ""),
+    ({"OPENAI_API_KEY": "openai-test"}, "openai", "gpt-4.1-mini", "openai-test"),
+    ({"GEMINI_API_KEY": "gemini-test"}, "gemini", "gemini-3.5-flash-lite", "gemini-test"),
+    ({"GEMINI_API_KEY": "gemini-test", "OPENAI_API_KEY": "openai-test"}, "gemini", "gemini-3.5-flash-lite", "gemini-test"),
+    ({"GEMINI_API_KEY": "gemini-test", "OPENAI_API_KEY": "openai-test", "COACH_PROVIDER": "openai", "COACH_MODEL": "custom-model"}, "openai", "custom-model", "openai-test"),
+])
+def test_coach_provider_configuration(environment, provider, model, key):
+    import os
+    import runpy
+    from pathlib import Path
+    with patch.dict(os.environ, environment, clear=True), patch("dotenv.load_dotenv"):
+        config = runpy.run_path(str(Path(__file__).resolve().parents[1] / "config/settings.py"))
+    assert config["COACH_PROVIDER"] == provider
+    assert config["COACH_MODEL"] == model
+    assert config["COACH_API_KEY"] == key
+    assert config["COACH_API_URL"].startswith(
+        "https://generativelanguage.googleapis.com/" if provider == "gemini" else "https://api.openai.com/"
+    )
+
+
+@pytest.mark.django_db
+def test_gemini_tool_loop_preserves_signatures_and_scoped_evidence(client, journal, settings):
+    from copy import deepcopy
+    settings.COACH_PROVIDER = "gemini"
+    settings.COACH_API_KEY = "gemini-test-key"
+    settings.COACH_MODEL = "gemini-3.5-flash-lite"
+    settings.COACH_API_URL = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
+    trade = TradeFactory(journal=journal)
+    first = {"role": "assistant", "content": None, "extra_content": {"google": {"thought_signature": "message-signature"}}, "tool_calls": [{"id": "call1", "type": "function", "function": {"name": "get_trades", "arguments": "{}"}, "extra_content": {"google": {"thought_signature": "tool-signature"}}}]}
+    final = {"role": "assistant", "content": f"Review [Trade #{trade.pk}]."}
+    requests = []
+    def respond(endpoint, **kwargs):
+        assert endpoint == settings.COACH_API_URL
+        requests.append(deepcopy(kwargs))
+        message = first if len(requests) == 1 else final
+        return SimpleNamespace(status_code=200, raise_for_status=lambda: None, json=lambda: {"choices": [{"message": message}]})
+    with patch("core.coach.httpx.Client") as provider:
+        provider.return_value.__enter__.return_value.post.side_effect = respond
+        result = generate_reply(journal, "Review my trades", {"period": "week"})
+    assert result["evidence"][0]["id"] == trade.pk
+    assert result["output"] == final["content"]
+    assert requests[0]["headers"]["Authorization"] == "Bearer gemini-test-key"
+    assert requests[0]["json"]["model"] == settings.COACH_MODEL
+    assert requests[0]["json"]["max_tokens"] == 4096
+    assert "max_completion_tokens" not in requests[0]["json"]
+    assert first in requests[1]["json"]["messages"]
+    response = client.get(url(journal, "chat/"))
+    assert response.data["configured"] is True
+    assert response.data["provider"] == "gemini"
+    assert "gemini-test-key" not in str(response.data)
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("status,body,code", [
+    (401, {}, "coach_provider_auth"),
+    (403, {}, "coach_provider_auth"),
+    (400, {"error": {"details": [{"reason": "API_KEY_INVALID"}]}}, "coach_provider_auth"),
+    (429, {}, "coach_provider_quota"),
+    (404, {}, "coach_provider_model"),
+    (400, {}, "coach_provider_request"),
+    (400, {"error": {"message": "User location is not supported for the API use."}}, "coach_provider_region"),
+    (503, {}, "coach_provider_unavailable"),
+])
+def test_provider_errors_are_actionable_and_never_log_secrets(client, journal, settings, caplog, status, body, code):
+    import httpx
+    secret = "secret-do-not-leak"
+    settings.COACH_API_KEY = secret
+    body["private"] = secret
+    request = httpx.Request("POST", "https://provider.example", headers={"Authorization": f"Bearer {secret}"})
+    response = httpx.Response(status, json=body, request=request)
+    with patch("core.coach.httpx.Client") as provider, patch("core.coach.execution_time.sleep"):
+        provider.return_value.__enter__.return_value.post.return_value = response
+        result = client.post(url(journal, "chat/"), {"instructions": "Hello"}, format="json")
+    assert result.status_code == 503
+    assert result.data["code"] == code
+    assert secret not in str(result.data)
+    assert secret not in caplog.text
+    assert code in caplog.text
+
+
+@pytest.mark.django_db
+def test_provider_timeout_is_distinguished(client, journal, settings):
+    import httpx
+    settings.COACH_API_KEY = "test-key"
+    with patch("core.coach.httpx.Client") as provider:
+        provider.return_value.__enter__.return_value.post.side_effect = httpx.ReadTimeout("private request details")
+        result = client.post(url(journal, "chat/"), {"instructions": "Hello"}, format="json")
+    assert result.data["code"] == "coach_provider_timeout"
+    assert "private request details" not in str(result.data)
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("outage_status", [502, 503, 504])
+def test_transient_provider_outage_retries_once_without_replaying_tools(journal, settings, outage_status):
+    import httpx
+    settings.COACH_API_KEY = "test-key"
+    trade = TradeFactory(journal=journal)
+    request = httpx.Request("POST", "https://provider.example")
+    tool_message = {"role": "assistant", "content": None, "tool_calls": [{"id": "call1", "type": "function", "function": {"name": "get_trades", "arguments": "{}"}}]}
+    def ok(message):
+        return httpx.Response(200, json={"choices": [{"message": message}]}, request=request)
+    with patch("core.coach.httpx.Client") as provider, patch("core.coach.execution_time.sleep") as sleep:
+        post = provider.return_value.__enter__.return_value.post
+        post.side_effect = [ok(tool_message), httpx.Response(outage_status, request=request), ok({"role": "assistant", "content": "Review your process."})]
+        result = generate_reply(journal, "Review my trades", {"period": "week"})
+    assert post.call_count == 3
+    sleep.assert_called_once_with(1)
+    messages = post.call_args.kwargs["json"]["messages"]
+    assert sum(item["role"] == "tool" for item in messages) == 1
+    assert result["evidence"][0]["id"] == trade.pk
+
+
+@pytest.mark.django_db
+def test_generation_budget_expires_before_another_provider_call(journal, settings):
+    settings.COACH_API_KEY = "test-key"
+    with patch("core.coach.httpx.Client") as provider, patch("core.coach.execution_time.monotonic", side_effect=[0, 241]):
+        with pytest.raises(CoachUnavailable) as failure:
+            generate_reply(journal, "Review my trades", {"period": "week"})
+    assert failure.value.code == "coach_provider_timeout"
+    provider.return_value.__enter__.return_value.post.assert_not_called()
