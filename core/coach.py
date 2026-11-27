@@ -125,8 +125,13 @@ def tool_schema(name, description, properties=None, required=None):
 
 
 def generate_reply(journal, instructions, configuration, history=None):
-    if not settings.COACH_API_KEY:
-        raise CoachUnavailable("AI coach is not connected yet. Add the server's AI API key to enable conversations and task runs.")
+    from users.coach_settings import connection_for
+    try:
+        connection = connection_for(journal.user)
+    except ValueError as error:
+        raise CoachUnavailable(str(error)) from None
+    if not connection.api_key:
+        raise CoachUnavailable("AI coach is not connected yet. Choose a provider, model, and API key in Settings → AI Coach to enable conversations and task runs.")
     execute, evidence, images = tools_for(journal, configuration)
     tools = [tool_schema("get_statistics", "Get authoritative statistics from the existing calculation engine for the selected period."), tool_schema("get_trades", "Read journal notes, trade outcomes and tags, 30 at a time. Fetch evidence before making claims about trades.", {"offset": {"type": "integer", "minimum": 0, "maximum": 1000}})]
     if configuration.get("screenshots"):
@@ -146,10 +151,24 @@ def generate_reply(journal, instructions, configuration, history=None):
     )
     messages = [{"role": "system", "content": system}, *(history or []), {"role": "user", "content": instructions}]
     image_count = 0
+    gemini = connection.provider == "gemini"
+    endpoint = {
+        "openai": "https://api.openai.com/v1/chat/completions",
+        "gemini": "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+        "groq": "https://api.groq.com/openai/v1/chat/completions",
+    }[connection.provider]
     try:
         with httpx.Client(timeout=45) as client:
             for step in range(6):
-                response = client.post("https://api.openai.com/v1/chat/completions", headers={"Authorization": f"Bearer {settings.COACH_API_KEY}"}, json={"model": settings.COACH_MODEL, "messages": messages, "tools": tools, "tool_choice": "auto" if step < 5 else "none", "max_completion_tokens": 1800 if configuration.get("detail") == "detailed" else 650})
+                request = {"model": connection.model, "messages": messages, "tools": tools, "tool_choice": "auto" if step < 5 else "none"}
+                request["max_tokens" if gemini else "max_completion_tokens"] = 1800 if configuration.get("detail") == "detailed" else 650
+                # Flash 2.5 can disable thinking so the bounded output budget
+                # remains available for the visible coaching response.
+                if gemini and connection.model in {"gemini-2.5-flash", "gemini-2.5-flash-lite"}:
+                    request["reasoning_effort"] = "none"
+                if connection.provider == "groq" and connection.model == "qwen/qwen3.8-27b":
+                    request["reasoning_effort"] = "none"
+                response = client.post(endpoint, headers={"Authorization": f"Bearer {connection.api_key}"}, json=request)
                 response.raise_for_status()
                 message = response.json()["choices"][0]["message"]
                 calls = message.get("tool_calls") or []
@@ -158,7 +177,9 @@ def generate_reply(journal, instructions, configuration, history=None):
                     if not output:
                         raise ValueError("Empty model response")
                     return {"output": output, "evidence": list(evidence.values()), "screenshots_analyzed": image_count}
-                messages.append({key: message[key] for key in ("role", "content", "tool_calls") if key in message})
+                # Preserve Gemini thought signatures, including nested tool-call
+                # extra_content, when returning function results to the model.
+                messages.append({key: message[key] for key in ("role", "content", "tool_calls", "extra_content") if key in message})
                 for call in calls[:8]:
                     try:
                         arguments = json.loads(call["function"]["arguments"])

@@ -185,3 +185,35 @@ class GoogleLoginView(BrowserAuthView):
         except IntegrityError:
             return Response({"detail": "Please retry Google sign-in."}, status=409)
         return response
+
+
+class AICoachSettingsView(BrowserAuthView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        from .coach_settings import public_settings
+        return Response(public_settings(request.user))
+
+    def patch(self, request):
+        from django.db import transaction
+        from .models import User, AICoachSettings
+        from .serializers import AICoachSettingsSerializer
+        from .coach_settings import PROVIDERS, credential_cipher, public_settings
+
+        serializer = AICoachSettingsSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        provider = data["provider"]
+        with transaction.atomic():
+            # Serialize changes to one user's provider keys, including first save.
+            User.objects.select_for_update().get(pk=request.user.pk)
+            saved, _ = AICoachSettings.objects.get_or_create(user=request.user)
+            saved.provider = "" if provider == "server" else provider
+            if "model" in data:
+                saved.model_names[provider] = data["model"] or PROVIDERS[provider][1]
+            if "api_key" in data:
+                saved.encrypted_keys[provider] = credential_cipher().encrypt(data["api_key"].encode()).decode()
+            if data["remove_key"]:
+                saved.encrypted_keys.pop(provider, None)
+            saved.save()
+        return Response(public_settings(request.user))

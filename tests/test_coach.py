@@ -107,14 +107,37 @@ def test_tools_use_existing_statistics_and_only_scoped_data(journal):
 
 
 @pytest.mark.django_db
-def test_tool_loop_and_evidence(journal, settings):
+@pytest.mark.parametrize("provider_name", ["openai", "gemini", "groq"])
+def test_tool_loop_and_evidence(journal, settings, provider_name):
+    settings.COACH_PROVIDER = provider_name
+    settings.COACH_MODEL = {"gemini": "gemini-2.5-flash", "groq": "qwen/qwen3.8-27b", "openai": "gpt-4.1-mini"}[provider_name]
     settings.COACH_API_KEY = "test-key-never-sent"
     trade = TradeFactory(journal=journal)
     first = {"role": "assistant", "content": None, "tool_calls": [{"id": "call1", "type": "function", "function": {"name": "get_trades", "arguments": "{}"}}]}
+    if provider_name == "gemini":
+        first["tool_calls"][0]["extra_content"] = {"google": {"thought_signature": "opaque-signature"}}
     final = {"role": "assistant", "content": f"Check Trade #{trade.pk}."}
     with patch("core.coach.httpx.Client") as provider:
         provider.return_value.__enter__.return_value.post.side_effect = [SimpleNamespace(raise_for_status=lambda: None, json=lambda: {"choices": [{"message": first}]}), SimpleNamespace(raise_for_status=lambda: None, json=lambda: {"choices": [{"message": final}]})]
         result = generate_reply(journal, "Analyze my trades", {"period": "week"})
+        sent = provider.return_value.__enter__.return_value.post.call_args
+        expected_host = {"gemini": "generativelanguage.googleapis.com/v1beta/openai", "groq": "api.groq.com/openai/v1", "openai": "api.openai.com/v1"}[provider_name]
+        assert sent.args[0] == f"https://{expected_host}/chat/completions"
+        assert sent.kwargs["headers"]["Authorization"] == "Bearer test-key-never-sent"
+        body = sent.kwargs["json"]
+        assert body["model"] == settings.COACH_MODEL
+        assert body["max_tokens" if provider_name == "gemini" else "max_completion_tokens"] == 650
+        assert ("max_completion_tokens" if provider_name == "gemini" else "max_tokens") not in body
+        if provider_name in {"gemini", "groq"}:
+            assert body["reasoning_effort"] == "none"
+        else:
+            assert "reasoning_effort" not in body
+        assistant = next(message for message in body["messages"] if message["role"] == "assistant")
+        if provider_name == "gemini":
+            assert assistant["tool_calls"][0]["extra_content"]["google"]["thought_signature"] == "opaque-signature"
+        tool_result = next(message for message in body["messages"] if message["role"] == "tool")
+        assert tool_result["tool_call_id"] == "call1"
+        assert str(trade.pk) in tool_result["content"]
     assert result["output"] == final["content"]
     assert result["evidence"][0]["id"] == trade.pk
 
@@ -184,7 +207,9 @@ def test_screenshots_require_opt_in_and_trusted_storage_origin(journal, settings
 
 
 @pytest.mark.django_db
-def test_provider_error_never_exposes_secret(journal, settings):
+@pytest.mark.parametrize("provider_name", ["openai", "gemini", "groq"])
+def test_provider_error_never_exposes_secret(journal, settings, provider_name):
+    settings.COACH_PROVIDER = provider_name
     import httpx
     settings.COACH_API_KEY = "secret-that-must-never-be-returned"
     with patch("core.coach.httpx.Client") as provider:
@@ -269,3 +294,77 @@ def test_reading_and_task_management_do_not_use_generation_allowance(client, jou
             assert client.post(url(journal, "chat/"), {"instructions": "Prepare my session"}, format="json").status_code == 200
         assert client.post(url(journal, "chat/"), {"instructions": "One more"}, format="json").status_code == 429
     assert client.get(url(journal, "tasks/")).status_code == 200
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("provider_name,model", [("gemini", "gemini-2.5-flash"), ("groq", "qwen/qwen3.8-27b")])
+def test_connection_status_contains_no_credentials(client, journal, settings, provider_name, model):
+    settings.COACH_PROVIDER = provider_name
+    settings.COACH_MODEL = model
+    settings.COACH_API_KEY = "gemini-secret-never-returned"
+    response = client.get(url(journal, "chat/"))
+    assert response.data == {"configured": True, "provider": provider_name, "model": model, "persistent_memory": False}
+    assert "gemini-secret-never-returned" not in str(response.data)
+    settings.COACH_API_KEY = ""
+    assert client.get(url(journal, "chat/")).data["configured"] is False
+
+
+@pytest.mark.parametrize("provider_name,model,expected_key,expected_model", [
+    (None, None, "openai-test", "gpt-4.1-mini"),
+    ("gemini", "", "gemini-test", "gemini-2.5-flash"),
+    ("gemini", "gemini-2.5-flash-lite", "gemini-test", "gemini-2.5-flash-lite"),
+    ("openai", "", "openai-test", "gpt-4.1-mini"),
+    ("groq", "", "groq-test", "qwen/qwen3.8-27b"),
+    ("groq", "openai/gpt-oss-120b", "groq-test", "openai/gpt-oss-120b"),
+])
+def test_provider_environment_defaults(monkeypatch, provider_name, model, expected_key, expected_model):
+    import runpy
+    from pathlib import Path
+
+    monkeypatch.delenv("COACH_PROVIDER", raising=False)
+    monkeypatch.delenv("COACH_MODEL", raising=False)
+    monkeypatch.setenv("OPENAI_API_KEY", "openai-test")
+    monkeypatch.setenv("GEMINI_API_KEY", "gemini-test")
+    monkeypatch.setenv("GROQ_API_KEY", "groq-test")
+    if provider_name is not None:
+        monkeypatch.setenv("COACH_PROVIDER", provider_name)
+    if model is not None:
+        monkeypatch.setenv("COACH_MODEL", model)
+    # Local developer secrets must not influence environment-resolution tests.
+    with patch("dotenv.load_dotenv"):
+        resolved = runpy.run_path(str(Path(__file__).resolve().parents[1] / "config/settings.py"))
+    assert resolved["COACH_PROVIDER"] == (provider_name or "openai")
+    assert resolved["COACH_API_KEY"] == expected_key
+    assert resolved["COACH_MODEL"] == expected_model
+
+
+@pytest.mark.django_db
+def test_groq_screenshot_tool_round_trip(journal, settings):
+    from copy import deepcopy
+    from core.models import TradeScreenshot
+
+    settings.COACH_PROVIDER = "groq"
+    settings.COACH_MODEL = "qwen/qwen3.8-27b"
+    settings.COACH_API_KEY = "groq-test-key"
+    settings.SUPABASE_URL = "https://trusted.supabase.co"
+    trade = TradeFactory(journal=journal)
+    image_url = "https://trusted.supabase.co/storage/v1/object/public/trade-screenshots/chart.png"
+    TradeScreenshot.objects.create(trade=trade, image_url=image_url)
+    tool_call = {"role": "assistant", "content": None, "tool_calls": [{"id": "shot1", "type": "function", "function": {"name": "get_screenshots", "arguments": '{"trade_id": %d}' % trade.pk}}]}
+    messages = [tool_call, {"role": "assistant", "content": "The chart is available."}]
+    requests = []
+
+    def post(endpoint, **kwargs):
+        requests.append(deepcopy(kwargs["json"]))
+        message = messages[len(requests) - 1]
+        return SimpleNamespace(raise_for_status=lambda: None, json=lambda: {"choices": [{"message": message}]})
+
+    with patch("core.coach.httpx.Client") as provider:
+        provider.return_value.__enter__.return_value.post.side_effect = post
+        result = generate_reply(journal, "Review my chart", {"period": "week", "screenshots": True})
+    assert result["screenshots_analyzed"] == 1
+    assert result["evidence"][0]["id"] == trade.pk
+    assert any(tool["function"]["name"] == "get_screenshots" for tool in requests[0]["tools"])
+    content = requests[1]["messages"][-1]["content"]
+    assert any(part.get("image_url", {}).get("url") == image_url for part in content)
+    assert requests[1]["messages"][-2]["tool_call_id"] == "shot1"

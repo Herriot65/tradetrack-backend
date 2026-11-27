@@ -73,9 +73,13 @@ class CoachChatView(APIView):
         return super().get_throttles() if self.request.method == "POST" else []
 
     def get(self, request, journal_id):
-        from django.conf import settings
+        from users.coach_settings import connection_for
         get_object_or_404(Journal, pk=journal_id, user=request.user)
-        return Response({"configured": bool(settings.COACH_API_KEY), "model": settings.COACH_MODEL, "persistent_memory": False})
+        try:
+            connection = connection_for(request.user)
+        except ValueError as error:
+            return Response({"detail": str(error)}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
+        return Response({"configured": bool(connection.api_key), "provider": connection.provider, "model": connection.model, "persistent_memory": False})
 
     def post(self, request, journal_id):
         journal = get_object_or_404(Journal, pk=journal_id, user=request.user)

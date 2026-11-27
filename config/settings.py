@@ -231,9 +231,19 @@ SIMPLE_JWT = {
 # Google Identity Services web client ID (same value as VITE_GOOGLE_CLIENT_ID).
 GOOGLE_CLIENT_ID = os.environ.get("GOOGLE_CLIENT_ID", "")
 
-# AI credentials stay on the server. API billing is separate from ChatGPT.
-COACH_API_KEY = os.environ.get("OPENAI_API_KEY", "")
-COACH_MODEL = os.environ.get("COACH_MODEL", "gpt-4.1-mini")
+# AI credentials stay on the server. Select one provider for chat and tasks.
+COACH_PROVIDER = os.environ.get("COACH_PROVIDER", "openai").strip().lower()
+_COACH_DEFAULTS = {
+    "openai": ("OPENAI_API_KEY", "gpt-4.1-mini"),
+    "gemini": ("GEMINI_API_KEY", "gemini-2.5-flash"),
+    "groq": ("GROQ_API_KEY", "qwen/qwen3.8-27b"),
+}
+if COACH_PROVIDER not in _COACH_DEFAULTS:
+    from django.core.exceptions import ImproperlyConfigured
+    raise ImproperlyConfigured("COACH_PROVIDER must be openai, gemini, or groq")
+_coach_key_variable, _coach_default_model = _COACH_DEFAULTS[COACH_PROVIDER]
+COACH_API_KEY = os.environ.get(_coach_key_variable, "")
+COACH_MODEL = os.environ.get("COACH_MODEL", "").strip() or _coach_default_model
 
 # Browser auth uses same-origin /api proxies in development and production.
 CORS_ALLOW_CREDENTIALS = True

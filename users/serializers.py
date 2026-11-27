@@ -65,3 +65,22 @@ class UserSerializer(serializers.ModelSerializer):
         model = User
         fields = ("id", "email", "first_name", "last_name", "timezone", "rating_style", "theme", "entry_configuration", "entry_configuration_update")
         read_only_fields = ("id", "email", "entry_configuration")
+
+
+class AICoachSettingsSerializer(serializers.Serializer):
+    provider = serializers.ChoiceField(choices=["server", "openai", "gemini", "groq"])
+    model = serializers.RegexField(r"^[a-zA-Z0-9][a-zA-Z0-9._:/-]*$", max_length=150, allow_blank=True, required=False)
+    api_key = serializers.CharField(write_only=True, max_length=2048, required=False, trim_whitespace=True)
+    remove_key = serializers.BooleanField(default=False)
+
+    def validate_api_key(self, value):
+        if any(character.isspace() for character in value):
+            raise serializers.ValidationError("API keys cannot contain whitespace.")
+        return value
+
+    def validate(self, data):
+        if data["provider"] == "server" and ("api_key" in data or "model" in data or data["remove_key"]):
+            raise serializers.ValidationError("Choose a provider before changing its model or key.")
+        if data.get("remove_key") and "api_key" in data:
+            raise serializers.ValidationError("Choose either replacing or removing the key.")
+        return data

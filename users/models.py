@@ -59,3 +59,10 @@ class AuthSession(models.Model):
     absolute_expires_at = models.DateTimeField()
     remember_me = models.BooleanField(default=False)
     refresh_jti = models.CharField(max_length=255, blank=True)
+
+
+class AICoachSettings(models.Model):
+    user = models.OneToOneField(User, on_delete=models.CASCADE, related_name="ai_coach_settings")
+    provider = models.CharField(max_length=12, blank=True, default="", choices=[("", "Server default"), ("openai", "OpenAI"), ("gemini", "Gemini"), ("groq", "Groq")])
+    encrypted_keys = models.JSONField(default=dict, blank=True)
+    model_names = models.JSONField(default=dict, blank=True)

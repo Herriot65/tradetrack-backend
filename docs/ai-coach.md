@@ -6,19 +6,76 @@ Persistent coaching memory is intentionally excluded. Chat context lives only
 in the open page; task instructions and execution results are stored in Django.
 Previous task results are never automatically passed to the model.
 
-## Enable
+## Account settings
+
+Open Settings and find **AI Coach** below general preferences (also available
+from the account menu's Settings dialog). Choose OpenAI, Gemini, or Groq, select
+or type an exact model ID, paste its API key, and click **Save AI settings**.
+The selection applies to all journals owned by that account and to scheduled
+runs. Changes take effect on the next request without a backend restart.
+
+Each provider's model and key are remembered independently. Leaving the key
+blank retains its saved value; **Remove saved key** deletes it. An explicitly
+selected provider with no saved key remains disconnected. **Use server default**
+opts back into the environment configuration below. Existing users keep that
+server configuration until they save their own selection.
+
+Keys are write-only in the authenticated `/api/auth/coach-settings/` GET/PATCH
+API. Responses include only provider/model metadata and whether keys exist.
+Keys are encrypted in `users_aicoachsettings` using Fernet, with a key derived
+from Django's deployment `SECRET_KEY`; keep that secret stable and private.
+When rotating it, retain former secrets in Django `SECRET_KEY_FALLBACKS` until
+credentials are replaced. A lost encryption secret requires re-entering keys.
+The migration also restricts PostgreSQL browser roles from reading this table.
+Keys stay out of browser storage, profile responses and provider error messages.
+
+Apply migrations (including `users.0008_ai_coach_settings`) on deployment before
+using the form. Provider/model availability, quota and billing are validated by
+the provider when generating an answer; saving settings makes no paid call.
+
+## Enable server defaults (optional)
 
 1. Apply migrations with `python manage.py migrate`. Migration `0016` merges
    the existing coach migration with main’s rich-note migrations; databases
    that already applied coach `0014` can upgrade without recreating its tables.
-2. Set `OPENAI_API_KEY` in the backend's secret settings. Never set a `VITE_`
-   variable for this key. A paid API account is required; ChatGPT subscriptions
-   do not include API usage.
-3. Optionally set `COACH_MODEL` (default `gpt-4.1-mini`) to a model supporting
-   Chat Completions, function tools, and image inputs when screenshots are used.
-4. Allow outbound HTTPS to `api.openai.com`. In the managed development
-   environment this domain must be added to the network allowlist before live
-   provider calls will work. No key or provider access is supplied by this change.
+2. Choose a provider in the backend's secret settings. For Groq (including
+   Render's backend Environment settings):
+
+   ```dotenv
+   COACH_PROVIDER=groq
+   GROQ_API_KEY=your-groq-api-key
+   COACH_MODEL=qwen/qwen3.8-27b
+   ```
+
+   Save and redeploy the backend with the provider code changes included.
+   Keep the real key in the backend `.env` or deployment secrets, never in a
+   `VITE_` variable or source control. Chat and scheduled tasks use this same
+   provider. Groq uses its OpenAI-compatible API, so no extra SDK is needed.
+   The default Qwen model supports tools and up to three images, matching the
+   coach's screenshot limit. Groq currently lists it as a preview model;
+   availability and account model permissions can change. Thinking is disabled
+   for this model so the response budget is available for visible coaching.
+3. Other supported configurations:
+
+   | Provider | `COACH_PROVIDER` | Secret variable | Default model |
+   | --- | --- | --- | --- |
+   | Groq | `groq` | `GROQ_API_KEY` | `qwen/qwen3.8-27b` |
+   | Gemini | `gemini` | `GEMINI_API_KEY` | `gemini-2.5-flash` |
+   | OpenAI | `openai` | `OPENAI_API_KEY` | `gpt-4.1-mini` |
+
+   OpenAI remains the default when `COACH_PROVIDER` is absent. Blank or absent
+   `COACH_MODEL` selects the provider's default. When switching providers,
+   replace or clear an existing model override to avoid sending the old
+   provider's model name to the new API. Only the selected provider's key is
+   used; there is no automatic fallback to another provider.
+   Model overrides must support Chat Completions and function tools, plus
+   image inputs when screenshots are enabled. Gemini Flash 2.5 thinking is
+   disabled to reserve the response budget for visible output. Provider quotas
+   and billing apply independently of consumer chat subscriptions.
+4. Allow outbound HTTPS to `api.groq.com` for Groq,
+   `generativelanguage.googleapis.com` for Gemini, or `api.openai.com` for
+   OpenAI. Managed environments may require adding the selected domain to
+   their network allowlist.
 5. Restart the backend. The UI's connection status indicates whether a key is
    configured, not whether provider credentials/billing have been verified.
 6. Install a cron job or platform scheduler to invoke this command every minute
@@ -98,7 +155,7 @@ All routes start at `/api/journals/{journal_id}/coach/`:
 
 | Route | Method | Purpose |
 | --- | --- | --- |
-| `chat/` | GET | Configuration status (never returns the key) |
+| `chat/` | GET | Configuration status including provider/model (never returns the key) |
 | `chat/` | POST | Instructions, output configuration, session history |
 | `tasks/` | GET / POST | List or create arbitrary coaching tasks |
 | `tasks/{id}/` | GET / PATCH / DELETE | Read, edit, pause, resume, or delete |
