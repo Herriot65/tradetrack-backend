@@ -232,8 +232,23 @@ SIMPLE_JWT = {
 GOOGLE_CLIENT_ID = os.environ.get("GOOGLE_CLIENT_ID", "")
 
 # AI credentials stay on the server. API billing is separate from ChatGPT.
-COACH_API_KEY = os.environ.get("OPENAI_API_KEY", "")
-COACH_MODEL = os.environ.get("COACH_MODEL", "gpt-4.1-mini")
+# Prefer Gemini when its key is present; COACH_PROVIDER can select explicitly.
+COACH_PROVIDER = os.environ.get("COACH_PROVIDER", "").strip().lower() or (
+    "gemini" if os.environ.get("GEMINI_API_KEY", "").strip() else "openai"
+)
+if COACH_PROVIDER not in {"openai", "gemini"}:
+    from django.core.exceptions import ImproperlyConfigured
+    raise ImproperlyConfigured("COACH_PROVIDER must be openai or gemini.")
+COACH_API_KEY = os.environ.get(
+    "GEMINI_API_KEY" if COACH_PROVIDER == "gemini" else "OPENAI_API_KEY", ""
+).strip()
+COACH_API_URL = (
+    "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
+    if COACH_PROVIDER == "gemini" else "https://api.openai.com/v1/chat/completions"
+)
+COACH_MODEL = os.environ.get("COACH_MODEL", "").strip() or (
+    "gemini-3.5-flash-lite" if COACH_PROVIDER == "gemini" else "gpt-4.1-mini"
+)
 
 # Browser auth uses same-origin /api proxies in development and production.
 CORS_ALLOW_CREDENTIALS = True

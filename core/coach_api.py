@@ -75,7 +75,7 @@ class CoachChatView(APIView):
     def get(self, request, journal_id):
         from django.conf import settings
         get_object_or_404(Journal, pk=journal_id, user=request.user)
-        return Response({"configured": bool(settings.COACH_API_KEY), "model": settings.COACH_MODEL, "persistent_memory": False})
+        return Response({"configured": bool(settings.COACH_API_KEY), "model": settings.COACH_MODEL, "provider": settings.COACH_PROVIDER, "persistent_memory": False})
 
     def post(self, request, journal_id):
         journal = get_object_or_404(Journal, pk=journal_id, user=request.user)

@@ -11,15 +11,21 @@ Previous task results are never automatically passed to the model.
 1. Apply migrations with `python manage.py migrate`. Migration `0016` merges
    the existing coach migration with main’s rich-note migrations; databases
    that already applied coach `0014` can upgrade without recreating its tables.
-2. Set `OPENAI_API_KEY` in the backend's secret settings. Never set a `VITE_`
-   variable for this key. A paid API account is required; ChatGPT subscriptions
-   do not include API usage.
-3. Optionally set `COACH_MODEL` (default `gpt-4.1-mini`) to a model supporting
-   Chat Completions, function tools, and image inputs when screenshots are used.
-4. Allow outbound HTTPS to `api.openai.com`. In the managed development
-   environment this domain must be added to the network allowlist before live
-   provider calls will work. No key or provider access is supplied by this change.
-5. Restart the backend. The UI's connection status indicates whether a key is
+2. Set `GEMINI_API_KEY` or `OPENAI_API_KEY` in the backend's secret settings.
+   Never put either key in a `VITE_` variable. API access and quota are separate
+   from consumer chat subscriptions.
+3. Gemini is selected automatically when `GEMINI_API_KEY` is present; otherwise
+   OpenAI is used. Set `COACH_PROVIDER=gemini` or `openai` to choose explicitly.
+   Leave `COACH_MODEL` unset for the provider default: `gemini-3.5-flash-lite`
+   for Gemini, `gpt-4.1-mini` for OpenAI. Remove an old OpenAI model override when
+   switching to Gemini, or supply a valid Gemini model ID.
+4. Allow outbound HTTPS to `generativelanguage.googleapis.com` for Gemini or
+   `api.openai.com` for OpenAI. Gemini uses Google's documented OpenAI-compatible
+   Chat Completions endpoint, including function tools and image inputs.
+   Provider tool-call metadata is preserved for Gemini thought signatures.
+   See https://aistudio.google.com/docs/openai and
+   https://aistudio.google.com/docs/models/gemini-3.5-flash-lite.
+5. Restart the backend. The UI's connection status indicates whether the selected provider's key is
    configured, not whether provider credentials/billing have been verified.
 6. Install a cron job or platform scheduler to invoke this command every minute
    against the same production database and environment as the web service:

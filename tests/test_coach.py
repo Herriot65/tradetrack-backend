@@ -269,3 +269,56 @@ def test_reading_and_task_management_do_not_use_generation_allowance(client, jou
             assert client.post(url(journal, "chat/"), {"instructions": "Prepare my session"}, format="json").status_code == 200
         assert client.post(url(journal, "chat/"), {"instructions": "One more"}, format="json").status_code == 429
     assert client.get(url(journal, "tasks/")).status_code == 200
+
+
+@pytest.mark.parametrize("environment,provider,model,key", [
+    ({}, "openai", "gpt-4.1-mini", ""),
+    ({"OPENAI_API_KEY": "openai-test"}, "openai", "gpt-4.1-mini", "openai-test"),
+    ({"GEMINI_API_KEY": "gemini-test"}, "gemini", "gemini-3.5-flash-lite", "gemini-test"),
+    ({"GEMINI_API_KEY": "gemini-test", "OPENAI_API_KEY": "openai-test"}, "gemini", "gemini-3.5-flash-lite", "gemini-test"),
+    ({"GEMINI_API_KEY": "gemini-test", "OPENAI_API_KEY": "openai-test", "COACH_PROVIDER": "openai", "COACH_MODEL": "custom-model"}, "openai", "custom-model", "openai-test"),
+])
+def test_coach_provider_configuration(environment, provider, model, key):
+    import os
+    import runpy
+    from pathlib import Path
+    with patch.dict(os.environ, environment, clear=True), patch("dotenv.load_dotenv"):
+        config = runpy.run_path(str(Path(__file__).resolve().parents[1] / "config/settings.py"))
+    assert config["COACH_PROVIDER"] == provider
+    assert config["COACH_MODEL"] == model
+    assert config["COACH_API_KEY"] == key
+    assert config["COACH_API_URL"].startswith(
+        "https://generativelanguage.googleapis.com/" if provider == "gemini" else "https://api.openai.com/"
+    )
+
+
+@pytest.mark.django_db
+def test_gemini_tool_loop_preserves_signatures_and_scoped_evidence(client, journal, settings):
+    from copy import deepcopy
+    settings.COACH_PROVIDER = "gemini"
+    settings.COACH_API_KEY = "gemini-test-key"
+    settings.COACH_MODEL = "gemini-3.5-flash-lite"
+    settings.COACH_API_URL = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
+    trade = TradeFactory(journal=journal)
+    first = {"role": "assistant", "content": None, "extra_content": {"google": {"thought_signature": "message-signature"}}, "tool_calls": [{"id": "call1", "type": "function", "function": {"name": "get_trades", "arguments": "{}"}, "extra_content": {"google": {"thought_signature": "tool-signature"}}}]}
+    final = {"role": "assistant", "content": f"Review [Trade #{trade.pk}]."}
+    requests = []
+    def respond(endpoint, **kwargs):
+        assert endpoint == settings.COACH_API_URL
+        requests.append(deepcopy(kwargs))
+        message = first if len(requests) == 1 else final
+        return SimpleNamespace(raise_for_status=lambda: None, json=lambda: {"choices": [{"message": message}]})
+    with patch("core.coach.httpx.Client") as provider:
+        provider.return_value.__enter__.return_value.post.side_effect = respond
+        result = generate_reply(journal, "Review my trades", {"period": "week"})
+    assert result["evidence"][0]["id"] == trade.pk
+    assert result["output"] == final["content"]
+    assert requests[0]["headers"]["Authorization"] == "Bearer gemini-test-key"
+    assert requests[0]["json"]["model"] == settings.COACH_MODEL
+    assert requests[0]["json"]["max_tokens"] == 4096
+    assert "max_completion_tokens" not in requests[0]["json"]
+    assert first in requests[1]["json"]["messages"]
+    response = client.get(url(journal, "chat/"))
+    assert response.data["configured"] is True
+    assert response.data["provider"] == "gemini"
+    assert "gemini-test-key" not in str(response.data)

@@ -149,7 +149,13 @@ def generate_reply(journal, instructions, configuration, history=None):
     try:
         with httpx.Client(timeout=45) as client:
             for step in range(6):
-                response = client.post("https://api.openai.com/v1/chat/completions", headers={"Authorization": f"Bearer {settings.COACH_API_KEY}"}, json={"model": settings.COACH_MODEL, "messages": messages, "tools": tools, "tool_choice": "auto" if step < 5 else "none", "max_completion_tokens": 1800 if configuration.get("detail") == "detailed" else 650})
+                payload = {"model": settings.COACH_MODEL, "messages": messages, "tools": tools, "tool_choice": "auto" if step < 5 else "none"}
+                if settings.COACH_PROVIDER == "gemini":
+                    # Gemini's compatible API uses max_tokens, including thinking.
+                    payload.update(max_tokens=8192 if configuration.get("detail") == "detailed" else 4096, reasoning_effort="low")
+                else:
+                    payload["max_completion_tokens"] = 1800 if configuration.get("detail") == "detailed" else 650
+                response = client.post(settings.COACH_API_URL, headers={"Authorization": f"Bearer {settings.COACH_API_KEY}"}, json=payload)
                 response.raise_for_status()
                 message = response.json()["choices"][0]["message"]
                 calls = message.get("tool_calls") or []
@@ -158,7 +164,7 @@ def generate_reply(journal, instructions, configuration, history=None):
                     if not output:
                         raise ValueError("Empty model response")
                     return {"output": output, "evidence": list(evidence.values()), "screenshots_analyzed": image_count}
-                messages.append({key: message[key] for key in ("role", "content", "tool_calls") if key in message})
+                messages.append({key: message[key] for key in ("role", "content", "tool_calls", "extra_content") if key in message})
                 for call in calls[:8]:
                     try:
                         arguments = json.loads(call["function"]["arguments"])
