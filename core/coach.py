@@ -1,6 +1,7 @@
 """Read-only coach tools. Every tool is scoped to a server-resolved journal."""
 import json
 import logging
+import time as execution_time
 from datetime import datetime, time, timedelta
 from urllib.parse import urlparse
 from zoneinfo import ZoneInfo
@@ -174,6 +175,8 @@ def generate_reply(journal, instructions, configuration, history=None):
     )
     messages = [{"role": "system", "content": system}, *(history or []), {"role": "user", "content": instructions}]
     image_count = 0
+    deadline = execution_time.monotonic() + 240
+    outage_retried = False
     try:
         with httpx.Client(timeout=45) as client:
             for step in range(6):
@@ -183,8 +186,21 @@ def generate_reply(journal, instructions, configuration, history=None):
                     payload.update(max_tokens=8192 if configuration.get("detail") == "detailed" else 4096, reasoning_effort="low")
                 else:
                     payload["max_completion_tokens"] = 1800 if configuration.get("detail") == "detailed" else 650
-                response = client.post(settings.COACH_API_URL, headers={"Authorization": f"Bearer {settings.COACH_API_KEY}"}, json=payload)
-                response.raise_for_status()
+                while True:
+                    remaining = deadline - execution_time.monotonic()
+                    if remaining <= 0:
+                        raise httpx.ReadTimeout("Coach generation budget exhausted")
+                    response = client.post(settings.COACH_API_URL, headers={"Authorization": f"Bearer {settings.COACH_API_KEY}"}, json=payload, timeout=min(45, remaining))
+                    # Retry one explicit transient outage across the whole reply.
+                    # Never retry ambiguous connection timeouts, auth, quota or
+                    # request errors, or replay journal tools already executed.
+                    if response.status_code in (502, 503, 504) and not outage_retried and deadline - execution_time.monotonic() > 2:
+                        outage_retried = True
+                        logger.warning("AI coach retrying transient provider failure provider=%s status=%s", settings.COACH_PROVIDER, response.status_code)
+                        execution_time.sleep(1)
+                        continue
+                    response.raise_for_status()
+                    break
                 message = response.json()["choices"][0]["message"]
                 calls = message.get("tool_calls") or []
                 if not calls:

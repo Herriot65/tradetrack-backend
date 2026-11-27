@@ -113,7 +113,7 @@ def test_tool_loop_and_evidence(journal, settings):
     first = {"role": "assistant", "content": None, "tool_calls": [{"id": "call1", "type": "function", "function": {"name": "get_trades", "arguments": "{}"}}]}
     final = {"role": "assistant", "content": f"Check Trade #{trade.pk}."}
     with patch("core.coach.httpx.Client") as provider:
-        provider.return_value.__enter__.return_value.post.side_effect = [SimpleNamespace(raise_for_status=lambda: None, json=lambda: {"choices": [{"message": first}]}), SimpleNamespace(raise_for_status=lambda: None, json=lambda: {"choices": [{"message": final}]})]
+        provider.return_value.__enter__.return_value.post.side_effect = [SimpleNamespace(status_code=200, raise_for_status=lambda: None, json=lambda: {"choices": [{"message": first}]}), SimpleNamespace(status_code=200, raise_for_status=lambda: None, json=lambda: {"choices": [{"message": final}]})]
         result = generate_reply(journal, "Analyze my trades", {"period": "week"})
     assert result["output"] == final["content"]
     assert result["evidence"][0]["id"] == trade.pk
@@ -307,7 +307,7 @@ def test_gemini_tool_loop_preserves_signatures_and_scoped_evidence(client, journ
         assert endpoint == settings.COACH_API_URL
         requests.append(deepcopy(kwargs))
         message = first if len(requests) == 1 else final
-        return SimpleNamespace(raise_for_status=lambda: None, json=lambda: {"choices": [{"message": message}]})
+        return SimpleNamespace(status_code=200, raise_for_status=lambda: None, json=lambda: {"choices": [{"message": message}]})
     with patch("core.coach.httpx.Client") as provider:
         provider.return_value.__enter__.return_value.post.side_effect = respond
         result = generate_reply(journal, "Review my trades", {"period": "week"})
@@ -342,7 +342,7 @@ def test_provider_errors_are_actionable_and_never_log_secrets(client, journal, s
     body["private"] = secret
     request = httpx.Request("POST", "https://provider.example", headers={"Authorization": f"Bearer {secret}"})
     response = httpx.Response(status, json=body, request=request)
-    with patch("core.coach.httpx.Client") as provider:
+    with patch("core.coach.httpx.Client") as provider, patch("core.coach.execution_time.sleep"):
         provider.return_value.__enter__.return_value.post.return_value = response
         result = client.post(url(journal, "chat/"), {"instructions": "Hello"}, format="json")
     assert result.status_code == 503
@@ -361,3 +361,34 @@ def test_provider_timeout_is_distinguished(client, journal, settings):
         result = client.post(url(journal, "chat/"), {"instructions": "Hello"}, format="json")
     assert result.data["code"] == "coach_provider_timeout"
     assert "private request details" not in str(result.data)
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("outage_status", [502, 503, 504])
+def test_transient_provider_outage_retries_once_without_replaying_tools(journal, settings, outage_status):
+    import httpx
+    settings.COACH_API_KEY = "test-key"
+    trade = TradeFactory(journal=journal)
+    request = httpx.Request("POST", "https://provider.example")
+    tool_message = {"role": "assistant", "content": None, "tool_calls": [{"id": "call1", "type": "function", "function": {"name": "get_trades", "arguments": "{}"}}]}
+    def ok(message):
+        return httpx.Response(200, json={"choices": [{"message": message}]}, request=request)
+    with patch("core.coach.httpx.Client") as provider, patch("core.coach.execution_time.sleep") as sleep:
+        post = provider.return_value.__enter__.return_value.post
+        post.side_effect = [ok(tool_message), httpx.Response(outage_status, request=request), ok({"role": "assistant", "content": "Review your process."})]
+        result = generate_reply(journal, "Review my trades", {"period": "week"})
+    assert post.call_count == 3
+    sleep.assert_called_once_with(1)
+    messages = post.call_args.kwargs["json"]["messages"]
+    assert sum(item["role"] == "tool" for item in messages) == 1
+    assert result["evidence"][0]["id"] == trade.pk
+
+
+@pytest.mark.django_db
+def test_generation_budget_expires_before_another_provider_call(journal, settings):
+    settings.COACH_API_KEY = "test-key"
+    with patch("core.coach.httpx.Client") as provider, patch("core.coach.execution_time.monotonic", side_effect=[0, 241]):
+        with pytest.raises(CoachUnavailable) as failure:
+            generate_reply(journal, "Review my trades", {"period": "week"})
+    assert failure.value.code == "coach_provider_timeout"
+    provider.return_value.__enter__.return_value.post.assert_not_called()

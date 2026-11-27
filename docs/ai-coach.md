@@ -83,10 +83,15 @@ before calling the provider, so overlapping workers cannot bill twice for the
 same due execution. Missed occurrences collapse into one run with current data.
 Manual execution does not advance the schedule and can run a paused task. Runs
 are synchronous in the web request/command; allow up to five minutes in your
-web server and reverse proxy. The default single-process command handles up to
+web server and reverse proxy. The checked-in `gunicorn.conf.py` sets a
+330-second worker timeout (override with `GUNICORN_TIMEOUT`); the browser waits
+300 seconds. The default single-process command handles up to
 100 due tasks per invocation. A queue worker is a future scaling improvement.
 
-Failures remain visible and are not immediately retried. A process killed after
+Explicit provider HTTP 502/503/504 failures receive one retry per response,
+within a 240-second generation budget. Timeouts, authentication failures, quota
+failures, and invalid requests are not retried automatically.
+Other failures remain visible and are not immediately retried. A process killed after
 claiming a task may leave a running record; a subsequent attempt after ten
 minutes marks it failed. This favors avoiding duplicate paid requests over
 transparent retries. On a subsequent scheduled occurrence the task runs again.
