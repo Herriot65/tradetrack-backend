@@ -107,7 +107,7 @@ and live-market integrations are not included.
 - `get_trades` reads the current structured note document, including titled
   sections, as bounded plain text. Legacy notes are used only when no rich
   document exists. It includes canonical trade status and current setup fields,
-  while excluding styling and image-layout metadata. It returns up to 30 records per call, with at most six provider
+  while excluding styling and image-layout metadata. It returns up to 30 records per call, with at most eight provider
   turns and eight calls per turn. Notes are bounded; the model must acknowledge
   insufficient evidence rather than generalize beyond it. The period uses entry
   timestamps; rolling 7/30 days include today in the chosen timezone.
@@ -213,3 +213,38 @@ preview shows the weekday or month-day, time, and timezone. Data/output settings
 are collapsed by default. Run now opens its result immediately; task history
 still provides saved results. Provider setup details are kept out of the trader
 flow; administrators should follow the Enable section above.
+
+## Conversation-driven scope
+
+Ordinary chat treats UI filters as optional preferences. The first available
+journal tool is `resolve_scope`: the model interprets the user's intent; Python
+calculates dates using the server clock and the configured IANA timezone. No
+journal tools are initialized for greetings or general educational answers.
+After resolution, read-only evidence tools are exposed for one scope per answer.
+Unresolved or invalid scope calls cannot retrieve journal records.
+
+- Today and yesterday use local dates. Last week means the previous Monday–Sunday;
+  last month means the previous calendar month. Rolling 7/30 days include today.
+- Recent means the latest 10 trades, up to 30 if requested, regardless of date.
+  All statuses are included unless the user asks for a status or instrument.
+  Statistics and record reads use exactly the same selected subset.
+- `selected` explicitly uses the UI preferences. A selected trade can be resolved
+  independently of date, but is still restricted to the authenticated journal.
+- `previous_scope` carries the preceding response's resolved scope for follow-ups.
+  It is validated input, not trusted evidence. The server rebuilds the scope and
+  always applies the authenticated journal boundary. An ambiguous change should
+  produce a clarification, not an invented date range.
+- Saved scheduled tasks continue to use their saved configuration unless their
+  instructions explicitly choose another scope.
+
+Responses return `scope` (or null for general conversation), including exact dates,
+status, timezone and a display label. The frontend shows it with the answer and
+passes it back for a follow-up. Historical assistant messages are never evidence.
+Trade references are checked against IDs fetched for this response. An invalid
+reference gets one correction attempt; repeated invalid references fail closed.
+This validates citation membership, not every semantic claim or interpretation.
+Live model quality still requires evaluation; deterministic tests use mocked
+provider replies and cannot prove the model always chooses the intended scope.
+
+Enter sends a prompt on all screen sizes. Shift+Enter adds a line; IME composition
+is not submitted prematurely.

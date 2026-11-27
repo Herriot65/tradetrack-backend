@@ -20,6 +20,11 @@ def dt(value):
     return datetime.fromisoformat(value.replace("Z", "+00:00"))
 
 
+def scope_message(period="recent", **extra):
+    import json
+    return {"role": "assistant", "content": None, "tool_calls": [{"id": "scope-call", "type": "function", "function": {"name": "resolve_scope", "arguments": json.dumps({"period": period, **extra})}}]}
+
+
 @pytest.fixture
 def journal():
     return JournalFactory()
@@ -118,7 +123,7 @@ def test_tool_loop_and_evidence(journal, settings, provider_name):
         first["tool_calls"][0]["extra_content"] = {"google": {"thought_signature": "opaque-signature"}}
     final = {"role": "assistant", "content": f"Check Trade #{trade.pk}."}
     with patch("core.coach.httpx.Client") as provider:
-        provider.return_value.__enter__.return_value.post.side_effect = [SimpleNamespace(status_code=200, raise_for_status=lambda: None, json=lambda: {"choices": [{"message": first}]}), SimpleNamespace(status_code=200, raise_for_status=lambda: None, json=lambda: {"choices": [{"message": final}]})]
+        provider.return_value.__enter__.return_value.post.side_effect = [SimpleNamespace(status_code=200, raise_for_status=lambda: None, json=lambda: {"choices": [{"message": scope_message()}]}), SimpleNamespace(status_code=200, raise_for_status=lambda: None, json=lambda: {"choices": [{"message": first}]}), SimpleNamespace(status_code=200, raise_for_status=lambda: None, json=lambda: {"choices": [{"message": final}]})]
         result = generate_reply(journal, "Analyze my trades", {"period": "week"})
         sent = provider.return_value.__enter__.return_value.post.call_args
         expected_host = {"gemini": "generativelanguage.googleapis.com/v1beta/openai", "groq": "api.groq.com/openai/v1", "openai": "api.openai.com/v1"}[provider_name]
@@ -132,10 +137,10 @@ def test_tool_loop_and_evidence(journal, settings, provider_name):
             assert body["reasoning_effort"] == "none"
         else:
             assert "reasoning_effort" not in body
-        assistant = next(message for message in body["messages"] if message["role"] == "assistant")
+        assistant = next(message for message in body["messages"] if message["role"] == "assistant" and message.get("tool_calls", [{}])[0].get("id") == "call1")
         if provider_name == "gemini":
             assert assistant["tool_calls"][0]["extra_content"]["google"]["thought_signature"] == "opaque-signature"
-        tool_result = next(message for message in body["messages"] if message["role"] == "tool")
+        tool_result = next(message for message in body["messages"] if message["role"] == "tool" and message.get("tool_call_id") == "call1")
         assert tool_result["tool_call_id"] == "call1"
         assert str(trade.pk) in tool_result["content"]
     assert result["output"] == final["content"]
@@ -351,7 +356,7 @@ def test_groq_screenshot_tool_round_trip(journal, settings):
     image_url = "https://trusted.supabase.co/storage/v1/object/public/trade-screenshots/chart.png"
     TradeScreenshot.objects.create(trade=trade, image_url=image_url)
     tool_call = {"role": "assistant", "content": None, "tool_calls": [{"id": "shot1", "type": "function", "function": {"name": "get_screenshots", "arguments": '{"trade_id": %d}' % trade.pk}}]}
-    messages = [tool_call, {"role": "assistant", "content": "The chart is available."}]
+    messages = [scope_message(), tool_call, {"role": "assistant", "content": "The chart is available."}]
     requests = []
 
     def post(endpoint, **kwargs):
@@ -364,10 +369,10 @@ def test_groq_screenshot_tool_round_trip(journal, settings):
         result = generate_reply(journal, "Review my chart", {"period": "week", "screenshots": True})
     assert result["screenshots_analyzed"] == 1
     assert result["evidence"][0]["id"] == trade.pk
-    assert any(tool["function"]["name"] == "get_screenshots" for tool in requests[0]["tools"])
-    content = requests[1]["messages"][-1]["content"]
+    assert any(tool["function"]["name"] == "get_screenshots" for tool in requests[1]["tools"])
+    content = requests[2]["messages"][-1]["content"]
     assert any(part.get("image_url", {}).get("url") == image_url for part in content)
-    assert requests[1]["messages"][-2]["tool_call_id"] == "shot1"
+    assert requests[2]["messages"][-2]["tool_call_id"] == "shot1"
 
 
 @pytest.mark.parametrize("environment,provider,model,key", [
@@ -405,7 +410,7 @@ def test_gemini_tool_loop_preserves_signatures_and_scoped_evidence(client, journ
     def respond(endpoint, **kwargs):
         assert endpoint == settings.COACH_API_URL
         requests.append(deepcopy(kwargs))
-        message = first if len(requests) == 1 else final
+        message = scope_message() if len(requests) == 1 else first if len(requests) == 2 else final
         return SimpleNamespace(status_code=200, raise_for_status=lambda: None, json=lambda: {"choices": [{"message": message}]})
     with patch("core.coach.httpx.Client") as provider:
         provider.return_value.__enter__.return_value.post.side_effect = respond
@@ -416,7 +421,7 @@ def test_gemini_tool_loop_preserves_signatures_and_scoped_evidence(client, journ
     assert requests[0]["json"]["model"] == settings.COACH_MODEL
     assert requests[0]["json"]["max_tokens"] == 4096
     assert "max_completion_tokens" not in requests[0]["json"]
-    assert first in requests[1]["json"]["messages"]
+    assert first in requests[2]["json"]["messages"]
     response = client.get(url(journal, "chat/"))
     assert response.data["configured"] is True
     assert response.data["provider"] == "gemini"
@@ -474,12 +479,12 @@ def test_transient_provider_outage_retries_once_without_replaying_tools(journal,
         return httpx.Response(200, json={"choices": [{"message": message}]}, request=request)
     with patch("core.coach.httpx.Client") as provider, patch("core.coach.execution_time.sleep") as sleep:
         post = provider.return_value.__enter__.return_value.post
-        post.side_effect = [ok(tool_message), httpx.Response(outage_status, request=request), ok({"role": "assistant", "content": "Review your process."})]
+        post.side_effect = [ok(scope_message()), ok(tool_message), httpx.Response(outage_status, request=request), ok({"role": "assistant", "content": "Review your process."})]
         result = generate_reply(journal, "Review my trades", {"period": "week"})
-    assert post.call_count == 3
+    assert post.call_count == 4
     sleep.assert_called_once_with(1)
     messages = post.call_args.kwargs["json"]["messages"]
-    assert sum(item["role"] == "tool" for item in messages) == 1
+    assert sum(item["role"] == "tool" and item["tool_call_id"] == "call1" for item in messages) == 1
     assert result["evidence"][0]["id"] == trade.pk
 
 

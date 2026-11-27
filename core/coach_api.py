@@ -59,10 +59,21 @@ class MessageSerializer(serializers.Serializer):
     content = serializers.CharField(max_length=8000)
 
 
+class PreviousScopeSerializer(serializers.Serializer):
+    period = serializers.ChoiceField(choices=["custom", "recent", "trade"])
+    start_date = serializers.DateField(required=False)
+    end_date = serializers.DateField(required=False)
+    trade_status = serializers.ChoiceField(choices=["all", "closed", "WIN", "LOSS", "BE", "OPEN"], default="all")
+    instrument = serializers.CharField(max_length=50, allow_blank=True, default="")
+    trade_id = serializers.IntegerField(min_value=1, required=False)
+    recent_count = serializers.IntegerField(min_value=1, max_value=30, required=False)
+
+
 class ChatSerializer(serializers.Serializer):
     instructions = serializers.CharField(max_length=4000)
     configuration = ConfigurationSerializer(default=dict)
     history = MessageSerializer(many=True, max_length=12, default=list)
+    previous_scope = PreviousScopeSerializer(required=False, allow_null=True)
 
 
 class CoachChatView(APIView):
@@ -146,7 +157,7 @@ def run_task(task_id, *, scheduled=False, now=None):
             task.save(update_fields=["next_run_at", "enabled"])
     try:
         config = {**task.configuration, "timezone": task.timezone}
-        result = generate_reply(task.journal, task.instructions, config)
+        result = generate_reply(task.journal, task.instructions, config, scheduled=True)
         run.output = result["output"]
         run.evidence = result.get("evidence", [])
         run.status = "completed"
