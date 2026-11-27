@@ -322,3 +322,42 @@ def test_gemini_tool_loop_preserves_signatures_and_scoped_evidence(client, journ
     assert response.data["configured"] is True
     assert response.data["provider"] == "gemini"
     assert "gemini-test-key" not in str(response.data)
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("status,body,code", [
+    (401, {}, "coach_provider_auth"),
+    (403, {}, "coach_provider_auth"),
+    (400, {"error": {"details": [{"reason": "API_KEY_INVALID"}]}}, "coach_provider_auth"),
+    (429, {}, "coach_provider_quota"),
+    (404, {}, "coach_provider_model"),
+    (400, {}, "coach_provider_request"),
+    (400, {"error": {"message": "User location is not supported for the API use."}}, "coach_provider_region"),
+    (503, {}, "coach_provider_unavailable"),
+])
+def test_provider_errors_are_actionable_and_never_log_secrets(client, journal, settings, caplog, status, body, code):
+    import httpx
+    secret = "secret-do-not-leak"
+    settings.COACH_API_KEY = secret
+    body["private"] = secret
+    request = httpx.Request("POST", "https://provider.example", headers={"Authorization": f"Bearer {secret}"})
+    response = httpx.Response(status, json=body, request=request)
+    with patch("core.coach.httpx.Client") as provider:
+        provider.return_value.__enter__.return_value.post.return_value = response
+        result = client.post(url(journal, "chat/"), {"instructions": "Hello"}, format="json")
+    assert result.status_code == 503
+    assert result.data["code"] == code
+    assert secret not in str(result.data)
+    assert secret not in caplog.text
+    assert code in caplog.text
+
+
+@pytest.mark.django_db
+def test_provider_timeout_is_distinguished(client, journal, settings):
+    import httpx
+    settings.COACH_API_KEY = "test-key"
+    with patch("core.coach.httpx.Client") as provider:
+        provider.return_value.__enter__.return_value.post.side_effect = httpx.ReadTimeout("private request details")
+        result = client.post(url(journal, "chat/"), {"instructions": "Hello"}, format="json")
+    assert result.data["code"] == "coach_provider_timeout"
+    assert "private request details" not in str(result.data)

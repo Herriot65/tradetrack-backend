@@ -84,7 +84,7 @@ class CoachChatView(APIView):
         try:
             result = generate_reply(journal, **serializer.validated_data)
         except CoachUnavailable as error:
-            return Response({"detail": str(error)}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
+            return Response({"detail": str(error), "code": error.code}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
         return Response(result)
 
 

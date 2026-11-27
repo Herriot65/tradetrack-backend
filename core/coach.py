@@ -17,7 +17,35 @@ SECTIONS = ("statistics", "strengths", "mistakes", "goals", "actions")
 
 
 class CoachUnavailable(Exception):
-    pass
+    def __init__(self, message, code="coach_unavailable"):
+        super().__init__(message)
+        self.code = code
+
+
+def provider_failure(response):
+    """Classify failures without exposing response bodies, keys or journal data."""
+    status = response.status_code
+    invalid_key = False
+    unsupported_region = False
+    if status == 400:
+        try:
+            error = response.json().get("error", {})
+            if isinstance(error, dict):
+                invalid_key = any(isinstance(item, dict) and item.get("reason") == "API_KEY_INVALID" for item in error.get("details", []) or [])
+                unsupported_region = "location is not supported" in str(error.get("message", "")).lower()
+        except (ValueError, TypeError):
+            pass
+    if status in (401, 403) or invalid_key:
+        return CoachUnavailable("The AI provider rejected the coach's API key or permissions. The AI connection needs to be checked.", "coach_provider_auth")
+    if status == 429:
+        return CoachUnavailable("The AI provider's quota or rate limit has been reached. Check the API project's quota and billing before trying again.", "coach_provider_quota")
+    if status == 404:
+        return CoachUnavailable("The coach's selected AI model is unavailable. The AI model configuration needs to be checked.", "coach_provider_model")
+    if unsupported_region:
+        return CoachUnavailable("The AI provider is not available from the backend's region.", "coach_provider_region")
+    if status in (400, 422):
+        return CoachUnavailable("The AI provider rejected the coach request format. The AI integration needs to be checked.", "coach_provider_request")
+    return CoachUnavailable("The AI provider is temporarily unavailable. Please try again shortly.", "coach_provider_unavailable")
 
 
 
@@ -182,6 +210,13 @@ def generate_reply(journal, instructions, configuration, history=None):
                         content += [{"type": "text", "text": f"Trade #{item['trade_id']} · {item.get('section', '')}"}, {"type": "image_url", "image_url": {"url": item["url"], "detail": "low"}}]
                     messages.append({"role": "user", "content": content})
                     image_count = len(images)
+    except httpx.HTTPStatusError as error:
+        failure = provider_failure(error.response)
+        logger.warning("AI coach provider failure provider=%s status=%s code=%s", settings.COACH_PROVIDER, error.response.status_code, failure.code)
+        raise failure from None
+    except httpx.TimeoutException:
+        logger.warning("AI coach provider timeout provider=%s", settings.COACH_PROVIDER)
+        raise CoachUnavailable("The AI provider took too long to respond. Try a shorter question or a narrower period.", "coach_provider_timeout") from None
     except (httpx.HTTPError, ValueError, KeyError, IndexError, TypeError):
         logger.warning("AI coach provider request failed", exc_info=False)
         raise CoachUnavailable("The AI provider could not complete this request. Check the server API configuration or try again later.") from None
