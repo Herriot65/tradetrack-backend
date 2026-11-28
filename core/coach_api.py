@@ -1,6 +1,7 @@
 from datetime import timedelta
 import json
-import re
+from queue import Empty, Queue
+from threading import Thread
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from django.db import transaction
@@ -113,20 +114,34 @@ class CoachChatView(APIView):
         values = serializer.validated_data
 
         def events():
+            queue = Queue()
+
+            def generate():
+                from django.db import close_old_connections
+                close_old_connections()
+                try:
+                    result = generate_reply(journal, **values, on_delta=queue.put)
+                    queue.put({"type": "done", "result": result})
+                except CoachUnavailable as error:
+                    queue.put({"type": "error", "detail": str(error), "code": error.code})
+                except Exception:
+                    import logging
+                    logging.getLogger(__name__).exception("AI coach stream failed")
+                    queue.put({"type": "error", "detail": "The coach could not finish this request. Please try again."})
+                finally:
+                    close_old_connections()
+
+            Thread(target=generate, daemon=True).start()
             try:
-                result = generate_reply(journal, **values)
-                output = result.get("output", "")
-                # Keep chunks at word boundaries so markdown and citations remain readable.
-                chunks = re.findall(r"\S+\s*", output)
-                for index in range(0, len(chunks), 4):
-                    yield "data: " + json.dumps({"type": "delta", "text": "".join(chunks[index:index + 4])}) + "\n\n"
-                yield "data: " + json.dumps({"type": "done", "result": result}) + "\n\n"
-            except CoachUnavailable as error:
-                yield "data: " + json.dumps({"type": "error", "detail": str(error), "code": error.code}) + "\n\n"
-            except Exception:
-                import logging
-                logging.getLogger(__name__).exception("AI coach stream failed")
-                yield "data: " + json.dumps({"type": "error", "detail": "The coach could not finish this request. Please try again."}) + "\n\n"
+                while True:
+                    try:
+                        event = queue.get(timeout=15)
+                    except Empty:
+                        yield ": keep-alive\n\n"
+                        continue
+                    yield "data: " + json.dumps(event) + "\n\n"
+                    if event["type"] in {"done", "error"}:
+                        break
 
         response = StreamingHttpResponse(events(), content_type="text/event-stream")
         response["Cache-Control"] = "no-cache, no-transform"

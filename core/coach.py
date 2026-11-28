@@ -162,7 +162,7 @@ def tool_schema(name, description, properties=None, required=None):
     return {"type": "function", "function": {"name": name, "description": description, "parameters": {"type": "object", "properties": properties or {}, "required": required or [], "additionalProperties": False}}}
 
 
-def generate_reply(journal, instructions, configuration, history=None, previous_scope=None, scheduled=False):
+def generate_reply(journal, instructions, configuration, history=None, previous_scope=None, scheduled=False, on_delta=None):
     from users.coach_settings import connection_for
     try:
         connection = connection_for(journal.user)
@@ -244,18 +244,50 @@ def generate_reply(journal, instructions, configuration, history=None, previous_
                     remaining = deadline - execution_time.monotonic()
                     if remaining <= 0:
                         raise httpx.ReadTimeout("Coach generation budget exhausted")
-                    response = client.post(endpoint, headers={"Authorization": f"Bearer {connection.api_key}"}, json=payload, timeout=min(45, remaining))
-                    # Retry one explicit transient outage across the whole reply.
-                    # Never retry ambiguous connection timeouts, auth, quota or
-                    # request errors, or replay journal tools already executed.
-                    if response.status_code in (502, 503, 504) and not outage_retried and deadline - execution_time.monotonic() > 2:
-                        outage_retried = True
-                        logger.warning("AI coach retrying transient provider failure provider=%s status=%s", connection.provider, response.status_code)
+                    message = {"role": "assistant", "content": ""}
+                    streamed_text = False
+                    should_retry = False
+                    with client.stream("POST", endpoint, headers={"Authorization": f"Bearer {connection.api_key}"}, json={**payload, "stream": True}, timeout=min(45, remaining)) as response:
+                        # Retry one explicit transient outage across the whole reply.
+                        # Never retry ambiguous timeouts, auth, quota or request errors.
+                        if response.status_code in (502, 503, 504) and not outage_retried and deadline - execution_time.monotonic() > 2:
+                            outage_retried = True
+                            logger.warning("AI coach retrying transient provider failure provider=%s status=%s", connection.provider, response.status_code)
+                            should_retry = True
+                        else:
+                            if response.is_error:
+                                response.read()
+                                response.raise_for_status()
+                            tool_calls = {}
+                            for line in response.iter_lines():
+                                if not line.startswith("data:"):
+                                    continue
+                                raw = line[5:].strip()
+                                if raw == "[DONE]":
+                                    break
+                                try:
+                                    delta = json.loads(raw)["choices"][0].get("delta", {})
+                                except (ValueError, KeyError, IndexError, TypeError):
+                                    continue
+                                if isinstance(delta.get("content"), str):
+                                    piece = delta["content"]
+                                    message["content"] += piece
+                                    streamed_text = True
+                                    if on_delta:
+                                        on_delta({"type": "delta", "text": piece})
+                                for call in delta.get("tool_calls", []):
+                                    item = tool_calls.setdefault(call["index"], {"id": "", "type": "function", "function": {"name": "", "arguments": ""}})
+                                    if call.get("id"):
+                                        item["id"] = call["id"]
+                                    function = call.get("function", {})
+                                    item["function"]["name"] += function.get("name", "")
+                                    item["function"]["arguments"] += function.get("arguments", "")
+                            if tool_calls:
+                                message["tool_calls"] = [tool_calls[index] for index in sorted(tool_calls)]
+                    if should_retry:
                         execution_time.sleep(1)
                         continue
-                    response.raise_for_status()
                     break
-                message = response.json()["choices"][0]["message"]
                 calls = message.get("tool_calls") or []
                 if not calls:
                     output = message.get("content")
@@ -263,12 +295,16 @@ def generate_reply(journal, instructions, configuration, history=None, previous_
                         raise ValueError("Empty model response")
                     cited = {int(value) for value in re.findall(r"\bTrade\s*#(\d+)", output, re.IGNORECASE)}
                     if not cited.issubset(evidence):
+                        if streamed_text and on_delta:
+                            on_delta({"type": "reset"})
                         if citation_repaired:
                             raise CoachUnavailable("The coach could not verify its trade references. Please try again.", "coach_evidence_mismatch")
                         citation_repaired = True
                         messages += [{"role": "assistant", "content": output}, {"role": "system", "content": "Correct the answer. Cite only current retrieved trade IDs: " + json.dumps(sorted(evidence)) + ". Do not reuse factual claims from prior conversation. If no evidence was retrieved, ask a clarification instead."}]
                         continue
                     return {"output": output, "evidence": list(evidence.values()), "screenshots_analyzed": image_count, "scope": scope}
+                if streamed_text and on_delta:
+                    on_delta({"type": "reset"})
                 messages.append({key: message[key] for key in ("role", "content", "tool_calls", "extra_content") if key in message})
                 for call in calls[:8]:
                     try:
