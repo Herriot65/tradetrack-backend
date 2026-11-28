@@ -132,16 +132,15 @@ class CoachChatView(APIView):
                     close_old_connections()
 
             Thread(target=generate, daemon=True).start()
-            try:
-                while True:
-                    try:
-                        event = queue.get(timeout=15)
-                    except Empty:
-                        yield ": keep-alive\n\n"
-                        continue
-                    yield "data: " + json.dumps(event) + "\n\n"
-                    if event["type"] in {"done", "error"}:
-                        break
+            while True:
+                try:
+                    event = queue.get(timeout=15)
+                except Empty:
+                    yield ": keep-alive\n\n"
+                    continue
+                yield "data: " + json.dumps(event) + "\n\n"
+                if event["type"] in {"done", "error"}:
+                    break
 
         response = StreamingHttpResponse(events(), content_type="text/event-stream")
         response["Cache-Control"] = "no-cache, no-transform"
