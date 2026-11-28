@@ -1,7 +1,10 @@
 from datetime import timedelta
+import json
+import re
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from django.db import transaction
+from django.http import StreamingHttpResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import serializers, status
@@ -101,6 +104,39 @@ class CoachChatView(APIView):
         except CoachUnavailable as error:
             return Response({"detail": str(error), "code": error.code}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
         return Response(result)
+
+    def stream(self, request, journal_id):
+        """Return a small SSE stream so clients can render the answer progressively."""
+        journal = get_object_or_404(Journal, pk=journal_id, user=request.user)
+        serializer = ChatSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        values = serializer.validated_data
+
+        def events():
+            try:
+                result = generate_reply(journal, **values)
+                output = result.get("output", "")
+                # Keep chunks at word boundaries so markdown and citations remain readable.
+                chunks = re.findall(r"\S+\s*", output)
+                for index in range(0, len(chunks), 4):
+                    yield "data: " + json.dumps({"type": "delta", "text": "".join(chunks[index:index + 4])}) + "\n\n"
+                yield "data: " + json.dumps({"type": "done", "result": result}) + "\n\n"
+            except CoachUnavailable as error:
+                yield "data: " + json.dumps({"type": "error", "detail": str(error), "code": error.code}) + "\n\n"
+            except Exception:
+                import logging
+                logging.getLogger(__name__).exception("AI coach stream failed")
+                yield "data: " + json.dumps({"type": "error", "detail": "The coach could not finish this request. Please try again."}) + "\n\n"
+
+        response = StreamingHttpResponse(events(), content_type="text/event-stream")
+        response["Cache-Control"] = "no-cache, no-transform"
+        response["X-Accel-Buffering"] = "no"
+        return response
+
+
+class CoachChatStreamView(CoachChatView):
+    def post(self, request, journal_id):
+        return self.stream(request, journal_id)
 
 
 class TaskSerializer(serializers.ModelSerializer):

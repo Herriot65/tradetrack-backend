@@ -3,7 +3,7 @@ from rest_framework.routers import DefaultRouter
 
 from .draft_api import TradeDraftView, TradeDraftImageView
 
-from .coach_api import CoachChatView, CoachTaskViewSet
+from .coach_api import CoachChatStreamView, CoachChatView, CoachTaskViewSet
 
 from .views import (
     AssetDetailView,
@@ -38,6 +38,7 @@ journal_nested = [
     path("drafts/<str:scope>/", TradeDraftView.as_view(), name="journal-trade-draft"),
     path("drafts/<str:scope>/images/<str:digest>/", TradeDraftImageView.as_view(), name="journal-trade-draft-image"),
     path("coach/chat/", CoachChatView.as_view(), name="coach-chat"),
+    path("coach/chat/stream/", CoachChatStreamView.as_view(), name="coach-chat-stream"),
     path("coach/tasks/", CoachTaskViewSet.as_view({"get": "list", "post": "create"}), name="coach-tasks"),
     path("coach/tasks/<int:pk>/", CoachTaskViewSet.as_view({"get": "retrieve", "patch": "partial_update", "delete": "destroy"}), name="coach-task"),
     path("coach/tasks/<int:pk>/run/", CoachTaskViewSet.as_view({"post": "run"}), name="coach-task-run"),
