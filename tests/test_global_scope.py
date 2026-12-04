@@ -95,6 +95,10 @@ def test_ownership_validation_filters_pagination_and_read_only(scope_data):
         response=client.get("/api/analytics/performance/")
     print("Global performance queries:", len(queries))
     assert response.status_code == 200 and len(queries) <= 13
+    with CaptureQueriesContext(connection) as summary_queries:
+        summary_response=client.get('/api/dashboard/summary/')
+    print('Dashboard summary queries:',len(summary_queries))
+    assert len(summary_queries) <= 6 and 'by_asset' not in summary_response.data
 
 
 @pytest.mark.django_db
@@ -129,10 +133,44 @@ def test_trade_level_realized_drawdown_is_not_bucket_drawdown():
 def test_profit_threshold_conversion_manual_overrides_and_grouped_money(scope_data):
     client,a,b=scope_data
     baseline=client.get('/api/dashboard/summary/').data
-    assert next(row for row in baseline['currencies'] if row['currency']=='USD')['pnl']==600
+    assert Decimal(next(row for row in baseline['currencies'] if row['currency']=='USD')['pnl'])==600
     a.break_even_method='profit';a.break_even_value=Decimal(100);a.save()
     trade(a,Decimal('.75'));trade(b,Decimal('.75'))
     # A threshold is 1R using the existing conversion service, B is zero.
     data=client.get('/api/dashboard/summary/').data['metrics']
     assert data['break_even']==11 and data['wins']==46 and data['losses']==45
     assert len(client.get('/api/trades/?page_size=1000&compact=1').data['results'])==100
+
+
+@pytest.mark.django_db
+def test_zero_is_eligible_missing_is_not_and_timezone_filters_are_local(scope_data):
+    client,a,b=scope_data
+    assert client.get('/api/trades/?start=2026-11-20&tz=UTC').data['count']==0
+    assert client.get('/api/trades/?start=2026-11-20&tz=Pacific/Kiritimati').data['count']==100
+    empty=JournalFactory(user=a.user)
+    trade(empty,0);trade(empty,None)
+    data=client.get(f'/api/dashboard/summary/?journal={empty.pk}').data
+    assert data['metrics']['r_eligible_count']==1 and data['metrics']['missing_r_count']==1
+    assert data['metrics']['total_r']==0 and data['metrics']['average_r']==0
+    assert data['metrics']['break_even']==1 and data['metrics']['win_rate']==0
+    assert data['normalized_max_drawdown_r']==0
+
+
+def test_global_reads_require_authentication():
+    client=APIClient()
+    for path in ['/api/trades/','/api/dashboard/summary/','/api/analytics/performance/']:
+        assert client.get(path).status_code==401
+
+
+@pytest.mark.django_db
+def test_series_payload_is_bounded_and_truncation_is_explicit():
+    from datetime import timedelta
+    client=APIClient();journal=JournalFactory();client.force_authenticate(journal.user)
+    asset=journal.assets.create(symbol='BOUNDS')
+    base=datetime(2020,1,1,12,tzinfo=timezone.utc)
+    Trade.objects.bulk_create([Trade(journal=journal,asset=asset,side='BUY',entry_datetime=base+timedelta(days=i),exit_datetime=base+timedelta(days=i,hours=1),pnl_r=Decimal(1)) for i in range(2001)])
+    response=client.get('/api/analytics/performance/?period=daily')
+    assert response.status_code==200
+    assert response.data['metrics']['r_eligible_count']==2001
+    assert response.data['metrics']['total_r']==2001
+    assert len(response.data['series'])==2000 and response.data['series_truncated'] is True

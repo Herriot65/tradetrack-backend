@@ -47,11 +47,11 @@ def breakdown(qs, fields, limit=250):
     return {"rows": [{**row, "total_r": number(row["total_r"])} for row in rows[:limit]], "truncated": len(rows) > limit}
 
 
-def performance(qs, journals, metadata, zone, params):
+def performance(qs, journals, metadata, zone, params, *, details=True):
     result = summary(qs)
     money = qs.filter(exit_datetime__isnull=False).order_by().values("journal__currency").annotate(
         amount=Sum("pnl_amount"), eligible_count=Count("pk", filter=Q(pnl_amount__isnull=False)), total_count=Count("pk"))
-    currencies = [{"currency": row["journal__currency"], "pnl": number(row["amount"]), "eligible_count": row["eligible_count"], "missing_count": row["total_count"] - row["eligible_count"]} for row in money.order_by("journal__currency")[:251]]
+    currencies = [{"currency": row["journal__currency"], "pnl": str(row["amount"]) if row["amount"] is not None else None, "eligible_count": row["eligible_count"], "missing_count": row["total_count"] - row["eligible_count"]} for row in money.order_by("journal__currency")[:251]]
     period = params.get("period", "monthly")
     trunc = {"daily": TruncDay, "monthly": TruncMonth, "yearly": TruncYear}.get(period)
     if trunc is None:
@@ -67,16 +67,22 @@ def performance(qs, journals, metadata, zone, params):
         cumulative += row["total_r"]
         series.append({"date": row["bucket"].isoformat(), "cumulative_r": number(cumulative), "total_r": number(row["total_r"]), "eligible_count": row["eligible_count"]})
     by_journal = breakdown(qs, ["journal_id", "journal__name", "journal__journal_type", "journal__currency"])
-    by_asset = breakdown(qs, ["journal_id", "journal__name", "asset_id", "asset__symbol"])
-    monthly = breakdown(eligible.annotate(month=TruncMonth("exit_datetime", tzinfo=zone)), ["month"], 1200)
-    yearly = breakdown(eligible.annotate(year=TruncYear("exit_datetime", tzinfo=zone)), ["year"], 200)
-    by_day = breakdown(eligible.annotate(day=ExtractIsoWeekDay("exit_datetime", tzinfo=zone)), ["day"], 7)
-    by_hour = breakdown(eligible.annotate(hour=ExtractHour("exit_datetime", tzinfo=zone)), ["hour"], 24)
+    extra = {}
+    if details:
+        by_asset = breakdown(qs, ["journal_id", "journal__name", "asset_id", "asset__symbol"])
+        monthly = breakdown(eligible.annotate(month=TruncMonth("exit_datetime", tzinfo=zone)), ["month"], 1200)
+        yearly = breakdown(eligible.annotate(year=TruncYear("exit_datetime", tzinfo=zone)), ["year"], 200)
+        by_day = breakdown(eligible.annotate(day=ExtractIsoWeekDay("exit_datetime", tzinfo=zone)), ["day"], 7)
+        by_hour = breakdown(eligible.annotate(hour=ExtractHour("exit_datetime", tzinfo=zone)), ["hour"], 24)
+        extra = {"by_asset": by_asset, "monthly": monthly, "yearly": yearly, "by_day": by_day, "by_hour": by_hour}
     return {"scope": metadata, "metrics": result, "currencies": currencies[:250], "currencies_truncated": len(currencies) > 250,
         "normalized_max_drawdown_r": number(normalized_dd), "series": series,
         "series_truncated": len(buckets) > 2000, "period": period,
-        "by_journal": by_journal, "by_asset": by_asset, "monthly": monthly, "yearly": yearly,
-        "by_day": by_day, "by_hour": by_hour,
+        "by_journal": by_journal, **extra,
         "units": {"performance": "R", "win_rate": "percent", "money": "by_currency"},
+        "metric_availability": {
+            "r_metrics": {"available": result["r_eligible_count"] > 0, "eligible_count": result["r_eligible_count"], "reason": None if result["r_eligible_count"] else "No closed trades with recorded R."},
+            "profit_factor_r": {"available": result["profit_factor_r"] is not None, "reason": None if result["profit_factor_r"] is not None else "No negative realized R in the eligible sample."},
+        },
         "unavailable": {"percentage_return": "No cross-journal capital/cash-flow methodology.", "financial_equity": "No combined account capital history or currency conversion.", "financial_drawdown": "Normalized R drawdown is not account financial drawdown.", "setup_comparison": "Setup identifiers and meanings are journal-specific."},
         "methodology": "Normalized realized R; closed trades with recorded R, exit_datetime then trade ID; zero initial baseline. Win rate denominator includes eligible wins/losses/break-even, with each journal's threshold and manual overrides. Profit factor uses positive/negative recorded realized R, independently of manual outcome labels. Date filters select entry timestamps in the requested timezone; buckets use exit timestamps."}

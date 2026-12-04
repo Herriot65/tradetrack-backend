@@ -41,4 +41,4 @@ class GlobalPerformanceView(APIView):
 
     def get(self, request):
         qs, journals, metadata, zone = resolve_scope(request, performance=True)
-        return Response(performance(qs, journals, metadata, zone, request.query_params))
+        return Response(performance(qs, journals, metadata, zone, request.query_params, details=request.path.endswith("/analytics/performance/")))
