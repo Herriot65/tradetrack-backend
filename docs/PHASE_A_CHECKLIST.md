@@ -29,3 +29,7 @@ Backend at 886fc85, existing /workspace/.tradetrack/venv, isolated SQLite DATABA
 Frontend: npm test passes 8 test files including journalConfiguration.test.js; production build passes. Targeted changed-file ESLint passes. journal-configuration-browser.mjs passes with isolated synthetic API responses: no automatic migration writes, explicit application, preserved recovery values, reload idempotence and keeping server settings. Backend new persistence/ownership test passes against isolated SQLite. PostgreSQL and real multi-device authentication are not verified; fresh API clients verify server persistence independently of browser storage.
 
 No database/API schema changes, destructive migrations, merge or production deployment. Full Phase A acceptance is incomplete. The referenced screenshot attachments were not present in the conversation; no reference comparison is claimed.
+
+## Draft review links
+
+[Frontend #6](https://github.com/Herriot65/tradetrack-frontend/pull/6) · [Backend #3](https://github.com/Herriot65/tradetrack-backend/pull/3). Both target main from feat/phase-a-foundation. See backend docs/PHASE_A_CHECKPOINT_REPORT.md for the coordinated file inventory and limitations. Final browser check additionally verifies sidebar labels, sidebar Settings removal and mobile drawer controls at representative widths. Full navigation acceptance is still incomplete.
