@@ -10,3 +10,5 @@
 - Percentage returns require a documented capital/flow methodology; drawdown requires an explicitly ordered compatible performance series.
 - Personal settings are independent of journal scope. Quick language and theme controls stay in the header.
 - Do not merge, deploy to production or initiate destructive production migrations without explicit approval.
+
+- Global realized performance is normalized recorded R, not financial account equity or drawdown. Money remains grouped by currency; percentage returns are unavailable without a valid capital/flow methodology. GLOBAL_API.md defines implemented eligibility and units. Existing scoped financial semantics remain unchanged.

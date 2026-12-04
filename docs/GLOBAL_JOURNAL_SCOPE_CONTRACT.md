@@ -1,6 +1,6 @@
 # Checkpoint 3 proposal: global journal scope
 
-Status: design for the next checkpoint. No global trades or aggregation endpoints are implemented by Checkpoint 2. The UI must continue to show an explicit unavailable state for All journals. Never select a first journal behind that label.
+Status: approved implementation foundation. Checkpoint 3 now implements global reads and replaces the Checkpoint 2 unavailable states. See GLOBAL_API.md for the implemented contract and CHECKPOINT_3_REPORT.md for validation and limitations. The proposal below remains design context; implemented details and documented refinements take precedence. Never select a first journal behind All journals.
 
 ## Implemented scope boundary
 

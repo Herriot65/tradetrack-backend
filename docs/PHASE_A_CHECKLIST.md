@@ -1,6 +1,6 @@
 # Phase A implementation checklist
 
-Statuses: Planned, In progress, Implemented, Verified, Blocked. Verified requires executed evidence. Checkpoint 2 is implemented and validated as described below; full Phase A remains incomplete.
+Statuses: Planned, In progress, Implemented, Verified, Blocked. Verified requires executed evidence. Checkpoints 2 and 3 are implemented and validated as described below; full Phase A remains incomplete.
 
 | Checkpoint | Status | Evidence / remaining work |
 |---|---|---|
@@ -10,12 +10,12 @@ Statuses: Planned, In progress, Implemented, Verified, Blocked. Verified require
 | Frontend configuration persistence/reconciliation | Verified | Frontend unit and browser regression; backend values authoritative; explicit conflict review with recovery copy; type/currency persisted |
 | Navigation and terminology | Verified | Functional routes, explicit URL scope, legacy redirects, EN/FR controls, browser refresh/history and mobile drawer acceptance pass |
 | Journal management and archival | Verified | Existing cards reused at /journals; create/open/rename/configure/archive/restore/confirmed delete; PostgreSQL ownership/history and migration rehearsal pass |
-| Global scope and backend aggregation | In progress | Shared scope mechanism verified; All shows unavailable, Coach requires one journal. Actual aggregation remains Planned; see GLOBAL_JOURNAL_SCOPE_CONTRACT.md |
+| Global scope and backend aggregation | Verified | Owner-scoped global reads, per-journal outcomes, weighted R statistics, grouped currencies, bounded analytics and origin-aware writes/imports pass PostgreSQL and real Django browser checks; unsupported financial metrics remain explicit |
 | Personal/journal settings and import discoverability | Verified | /settings is independent of journals; journal settings retains financial/fields/MT5; provider/settings/security/session browser tests pass |
 | Chart refinement | Planned | No chart changes or before/after captures yet |
 | Technical consolidation | In progress | Workspace provider/API compatibility re-exports replace duplicate implementations; active consumer migration remains |
 | Durable shared documentation | Implemented | Product vision, decisions, target architecture, roadmap, flows, chart guide and Notion design; backend authoritative |
-| Full acceptance/regression validation | In progress | See baseline below; full end-to-end and PostgreSQL validation remain |
+| Full acceptance/regression validation | In progress | PostgreSQL and real global workflows verified; baseline Coach/cloud-draft debt and final visual/stabilization acceptance remain |
 | Notion integration readiness | Blocked | Complete remaining Phase A acceptance before implementation; no importer added |
 
 ## Baseline, before implementation
@@ -43,3 +43,15 @@ Backend full isolated PostgreSQL 16 suite: 244 passed, the same 21 baseline Coac
 An extra cloud-drafts browser check fails with “Cloud did not receive Plan from device A”; the same failure was reproduced on unchanged checkpoint-1 commit c338956 in a detached temporary worktree. It is not a new checkpoint regression; complete cloud draft browser acceptance is unverified. No draft implementation changed.
 
 Snapshots: frontend artifacts/checkpoint-2 includes desktop/tablet/mobile management and desktop/mobile personal/journal settings. Shared details, file inventory and limitations: backend docs/CHECKPOINT_2_REPORT.md. Checkpoint 3 is ready for implementation of the proposed contracts; global aggregation remains unavailable, and existing Coach/cloud-draft regression debt remains recorded.
+
+## Checkpoint 3 validation (supersedes the historical All-unavailable state)
+
+Implemented global Dashboard/Trades/Analytics with explicit Trading/Backtesting, sample exclusions/inclusion, shared URL scope and persistent presentation units. Unknown/foreign IDs never select another journal. Existing settings, archival, legacy routing and metadata reconciliation remain. Coach still requires an individual journal.
+
+PostgreSQL full suite: 253 passed and the same 21 legacy Coach failures, with no new failing names. Nine targeted global tests pass, including the 53% weighted-outcome example, heterogeneous thresholds/statuses/currencies/types/archive/synthetic states, missing versus zero, timezone boundaries, ownership, pagination and response bounds. Query evidence: 6 queries for 1-row and 30-row trade pages, 6 for Dashboard, 11 for Analytics, without N+1 growth. No new migration; makemigrations --check is clean.
+
+Frontend: 41 tests across 9 files pass, full lint/build pass (non-failing bundle-size warning). Real frontend → Django → isolated PostgreSQL acceptance passes global totals/filtering/history, explicit destinations, origin-aware create/edit/delete with custom fields and EUR configuration, actual MT5 import/completion, UTC+14 calendar labels, EN/FR refresh, second-user isolation and mobile overflow. Earlier navigation/settings/management and reconciliation browser suites pass with valid empty global fixtures replacing obsolete unavailable-state expectations.
+
+The 21 Coach failures and prior cloud-draft synchronization failure remain visible dedicated stabilization debt. No assertions were weakened. Real origin-aware trade/draft-cleanup operations pass, but multi-device draft synchronization is not claimed fixed. These did not block the tested global workflows. No Notion/adaptive-field/strategy/template/AI extension or professional chart redesign was added.
+
+Authoritative implementation contract: backend docs/GLOBAL_API.md. Delivery, file inventory, screenshots, supported/unsupported definitions and limitations: backend docs/CHECKPOINT_3_REPORT.md. Ready for Checkpoint 4 chart refinement while preserving financial/null/eligibility semantics. No merge or deployment.

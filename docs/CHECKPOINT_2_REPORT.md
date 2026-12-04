@@ -1,5 +1,7 @@
 # Phase A — Checkpoint 2 delivery
 
+Historical Checkpoint 2 snapshot. Current global functionality and validation are documented in CHECKPOINT_3_REPORT.md and GLOBAL_API.md.
+
 Status: navigation, journal management, archival and settings separation implemented. Global aggregation is explicitly unavailable and remains Checkpoint 3. No Notion, strategies, adaptive field types/templates, compliance automation or chart redesign was added.
 
 ## Functionality
