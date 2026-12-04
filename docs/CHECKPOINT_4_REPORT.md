@@ -1,5 +1,7 @@
 # Checkpoint 4 — visualization delivery
 
+Current rendering follows the user-supplied rounded connector and fixed-frame gradient: [latest report](https://github.com/Herriot65/tradetrack-frontend/blob/feat/phase-a-foundation/docs/CHECKPOINT_4_ROUNDED_EQUITY.md). Original neighboring panels remain restored; no monthly bar is added. Financial definitions are unchanged.
+
 **Current scope: equity only.** The erroneously added monthly bar feature has been removed and original neighboring panels restored. [Latest correction and review evidence](https://github.com/Herriot65/tradetrack-frontend/blob/feat/phase-a-foundation/docs/CHECKPOINT_4_EQUITY_CORRECTION.md). Earlier monthly-bar revision details are superseded.
 
 Current visual status: the product owner rejected the initial chart treatment. See [the subsequent reference-alignment revision](https://github.com/Herriot65/tradetrack-frontend/blob/feat/phase-a-foundation/docs/CHECKPOINT_4_VISUAL_REVISION.md). Product visual acceptance remains open; the earlier technical verification was not visual approval.
