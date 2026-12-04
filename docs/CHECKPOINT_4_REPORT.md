@@ -1,5 +1,7 @@
 # Checkpoint 4 — visualization delivery
 
+Current visual status: the product owner rejected the initial chart treatment. See [the subsequent reference-alignment revision](https://github.com/Herriot65/tradetrack-frontend/blob/feat/phase-a-foundation/docs/CHECKPOINT_4_VISUAL_REVISION.md). Product visual acceptance remains open; the earlier technical verification was not visual approval.
+
 The complete implementation report and published screenshot evidence live in [frontend docs/CHECKPOINT_4_REPORT.md](https://github.com/Herriot65/tradetrack-frontend/blob/feat/phase-a-foundation/docs/CHECKPOINT_4_REPORT.md), next to the chart code and reproducible browser suites. This is the authoritative Checkpoint 4 delivery record; avoid duplicating it here.
 
 Shared chart standards remain authoritative in this repository’s [CHART_DESIGN_GUIDELINES.md](CHART_DESIGN_GUIDELINES.md). [GLOBAL_API.md](GLOBAL_API.md) and all financial definitions remain unchanged. No backend API/model/migration/calculation changes were needed.
