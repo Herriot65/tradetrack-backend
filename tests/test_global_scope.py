@@ -108,9 +108,12 @@ def test_empty_and_catalog_identity():
     assert data["metrics"]["total_r"] is None and data["metrics"]["win_rate"] is None
     assert data["normalized_max_drawdown_r"] is None and data["series"] == []
     a=JournalFactory(user=user);b=JournalFactory(user=user)
-    trade(a,1);trade(b,2)
+    first=trade(a,1);second=trade(b,2)
+    for row in (first,second):
+        row.asset.symbol="EURUSD";row.asset.save(update_fields=["symbol"])
     rows=client.get("/api/analytics/performance/").data["by_asset"]["rows"]
     assert len(rows)==2 and {row["journal_id"] for row in rows}=={a.pk,b.pk}
+    assert {row["asset__symbol"] for row in rows}=={"EURUSD"}
 
 
 @pytest.mark.django_db
