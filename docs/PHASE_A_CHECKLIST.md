@@ -75,3 +75,11 @@ The supplied image is an equity-rendering reference, not authorization for a new
 ## Supplied equity component — current rendering
 
 The user's midpoint-cubic connector and fixed user-space gradient are adopted for equity only. Individual SVG and Recharts global charts use equivalent endpoint-preserving horizontal-tangent curves. Five geometry tests verify bounded interpolation/no overshoot, endpoint fidelity, missing gaps and reference gradient anchoring. Numerical financial definitions and drawdown remain unchanged; original neighbors stay restored and no monthly bar is added. Current report/evidence: [CHECKPOINT_4_ROUNDED_EQUITY.md](https://github.com/Herriot65/tradetrack-frontend/blob/feat/phase-a-foundation/docs/CHECKPOINT_4_ROUNDED_EQUITY.md). This supersedes earlier linear-only connector guidance; visual acceptance remains open.
+
+## Equity detail follow-up — current verified behavior
+
+Verified: visible 1.5px equity outline; linear segments above 60 finite plotted observations; total R/exact maximum R drawdown subtitle; unique date labels at actual point positions. Individual monetary/percentage presentation does not change the R subtitle. Global drawdown remains the backend exact trade-level scalar. Empty, negative, zero and single-trade cases pass, including single global marker without a fabricated second observation. Original neighboring panels and financial contracts remain intact.
+
+Verified: ten configured frontend test files, lint/build, 32 scope/page/theme/viewport browser views with unchanged KPI/status/table values, 28 edge-case combinations plus 320/768/1440px sweeps, and real built frontend → Django → isolated PostgreSQL integration without API mocks. Full backend suite was not rerun for this frontend follow-up. No runtime backend/model/API/migration/dependency changes. Existing 21 Coach failures, cloud-draft sync failure and legacy theme-fixture debt remain visible for Checkpoint 5. Product visual acceptance remains open; no merge/deployment.
+
+Current report: [frontend equity rendering](https://github.com/Herriot65/tradetrack-frontend/blob/feat/phase-a-foundation/docs/CHECKPOINT_4_ROUNDED_EQUITY.md). [Current screenshots and executed results](https://github.com/Herriot65/tradetrack-frontend/blob/feat/phase-a-foundation/docs/review/equity-detail/README.md).
