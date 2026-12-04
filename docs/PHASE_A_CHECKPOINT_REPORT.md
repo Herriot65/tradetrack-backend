@@ -1,5 +1,7 @@
 # Phase A initial checkpoint report
 
+Historical checkpoint-1 snapshot. See CHECKPOINT_2_REPORT.md for subsequent implementation and current validation.
+
 Phase A remains incomplete. Notion implementation is not ready to start: global scope, archival/management, route/settings migration, chart refinement and full regression acceptance remain outstanding. No Notion code was added.
 
 ## Delivery

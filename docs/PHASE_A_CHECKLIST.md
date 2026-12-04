@@ -1,6 +1,6 @@
 # Phase A implementation checklist
 
-Statuses: Planned, In progress, Implemented, Verified, Blocked. Verified requires executed evidence. This is an initial checkpoint, not Phase A completion.
+Statuses: Planned, In progress, Implemented, Verified, Blocked. Verified requires executed evidence. Checkpoint 2 is implemented and validated as described below; full Phase A remains incomplete.
 
 | Checkpoint | Status | Evidence / remaining work |
 |---|---|---|
@@ -8,10 +8,10 @@ Statuses: Planned, In progress, Implemented, Verified, Blocked. Verified require
 | Audit and regression baseline | In progress | Routes, providers, configuration API, ownership and docs inspected; further charts/data-flow audit and complete browser baseline remain |
 | Existing configuration persistence contract | Verified | New test_journal_configuration.py: create/update/fresh client/foreign-user denial; no schema change |
 | Frontend configuration persistence/reconciliation | Verified | Frontend unit and browser regression; backend values authoritative; explicit conflict review with recovery copy; type/currency persisted |
-| Navigation and terminology | In progress | Initial labels/sidebar simplification in frontend; full EN/FR audit, routes and browser navigation acceptance remain |
-| Journal management and archival | Planned | Dedicated management route, archive/restore and contextual actions remain |
-| Global scope and backend aggregation | Planned | Do not treat existing dashboard journal cards as aggregated performance |
-| Personal/journal settings and import discoverability | Planned | Existing behavior retained; new route organization not implemented |
+| Navigation and terminology | Verified | Functional routes, explicit URL scope, legacy redirects, EN/FR controls, browser refresh/history and mobile drawer acceptance pass |
+| Journal management and archival | Verified | Existing cards reused at /journals; create/open/rename/configure/archive/restore/confirmed delete; PostgreSQL ownership/history and migration rehearsal pass |
+| Global scope and backend aggregation | In progress | Shared scope mechanism verified; All shows unavailable, Coach requires one journal. Actual aggregation remains Planned; see GLOBAL_JOURNAL_SCOPE_CONTRACT.md |
+| Personal/journal settings and import discoverability | Verified | /settings is independent of journals; journal settings retains financial/fields/MT5; provider/settings/security/session browser tests pass |
 | Chart refinement | Planned | No chart changes or before/after captures yet |
 | Technical consolidation | In progress | Workspace provider/API compatibility re-exports replace duplicate implementations; active consumer migration remains |
 | Durable shared documentation | Implemented | Product vision, decisions, target architecture, roadmap, flows, chart guide and Notion design; backend authoritative |
@@ -33,3 +33,13 @@ No database/API schema changes, destructive migrations, merge or production depl
 ## Draft review links
 
 [Frontend #6](https://github.com/Herriot65/tradetrack-frontend/pull/6) · [Backend #3](https://github.com/Herriot65/tradetrack-backend/pull/3). Both target main from feat/phase-a-foundation. See backend docs/PHASE_A_CHECKPOINT_REPORT.md for the coordinated file inventory and limitations. Final browser check additionally verifies sidebar labels, sidebar Settings removal and mobile drawer controls at representative widths. Full navigation acceptance is still incomplete.
+
+## Checkpoint 2 validation (supersedes initial-checkpoint status above)
+
+Frontend unit suite: 41 tests across 9 files pass. Full ESLint and production build pass; the previous CoachTradePicker effect lint error is fixed. The checkpoint browser suite passes selector actions, scope persistence/history/refresh, legacy redirects, management CRUD/archive/restore, invalid settings IDs, EN/FR preference persistence, header controls and mobile navigation. The previous reconciliation browser suite passes. Adapted AI provider settings and real Django authentication/session/security browser suites pass.
+
+Backend full isolated PostgreSQL 16 suite: 244 passed, the same 21 baseline Coach failures, with no new failing names. New archival/ownership, persistence, streamed transport and existing-data migration rehearsal tests pass. Normal migrations apply cleanly and makemigrations --check reports no changes. Targeted SQLite tests also pass. The temporary PostgreSQL container holds only synthetic test data.
+
+An extra cloud-drafts browser check fails with “Cloud did not receive Plan from device A”; the same failure was reproduced on unchanged checkpoint-1 commit c338956 in a detached temporary worktree. It is not a new checkpoint regression; complete cloud draft browser acceptance is unverified. No draft implementation changed.
+
+Snapshots: frontend artifacts/checkpoint-2 includes desktop/tablet/mobile management and desktop/mobile personal/journal settings. Shared details, file inventory and limitations: backend docs/CHECKPOINT_2_REPORT.md. Checkpoint 3 is ready for implementation of the proposed contracts; global aggregation remains unavailable, and existing Coach/cloud-draft regression debt remains recorded.

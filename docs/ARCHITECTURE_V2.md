@@ -17,3 +17,7 @@ Future adaptive fields: standardized core financial fields, optional standard fi
 Future Strategy Library: reusable strategies owned by the user; journals enable/reference appropriate strategies. Descriptions, setups, rules and playbooks determine relevant fields. Cross-journal strategy analytics is a future feature. Automated compliance, enforcement and advanced versioning are deferred.
 
 Universal Import pipeline: source adapters → schema discovery → deterministic type mapping → AI-assisted semantic mapping → validation → preview/confirmation → transactional ingestion. Discover custom fields, detect duplicates, retain provenance, support rollback and multi-source reconciliation/enrichment. Users should not rebuild their journal schema manually. Future adapters: Notion, CSV/Excel, Google Sheets, MT4/MT5, Word, PDF and trading journal exports. Only existing MT5 import is in Phase A.
+
+## Checkpoint 2 implementation update
+
+Functional routes and the JournalProvider URL scope boundary are now implemented, including explicit unavailable All states and journal-required Coach. Existing card management moved to /journals. Personal settings are at /settings; journal settings is /journals/:id/settings. Additive migration 0018 introduces is_archived on Journal through existing CRUD. Aggregation remains a proposal in GLOBAL_JOURNAL_SCOPE_CONTRACT.md, not implemented endpoints. See CHECKPOINT_2_REPORT.md for evidence and compatibility details.
