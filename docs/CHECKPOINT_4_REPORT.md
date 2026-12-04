@@ -1,0 +1,7 @@
+# Checkpoint 4 — visualization delivery
+
+The complete implementation report and published screenshot evidence live in [frontend docs/CHECKPOINT_4_REPORT.md](https://github.com/Herriot65/tradetrack-frontend/blob/feat/phase-a-foundation/docs/CHECKPOINT_4_REPORT.md), next to the chart code and reproducible browser suites. This is the authoritative Checkpoint 4 delivery record; avoid duplicating it here.
+
+Shared chart standards remain authoritative in this repository’s [CHART_DESIGN_GUIDELINES.md](CHART_DESIGN_GUIDELINES.md). [GLOBAL_API.md](GLOBAL_API.md) and all financial definitions remain unchanged. No backend API/model/migration/calculation changes were needed.
+
+Full isolated PostgreSQL rerun: 253 passes and the same 21 legacy Coach failures. Nine targeted global tests pass. Fresh query counts: 6 for both 1-row and 30-row trade pages, 6 summary, 11 Analytics. Final built frontend → real Django/PostgreSQL workflow passes without API mocks. Existing Coach/cloud-draft debt and the baseline-reproduced legacy theme fixture failure remain visible for Checkpoint 5. Both existing draft PRs remain unmerged and undeployed.
