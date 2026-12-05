@@ -95,3 +95,37 @@ The softer-equity follow-up also passes the real built frontend → Django → i
 ## Consolidated Checkpoint 4 handoff
 
 Implementation and recorded technical checks are ready for Checkpoint 5 regression/stabilization; visual acceptance and final Phase A approval remain open. [Authoritative consolidated report](https://github.com/Herriot65/tradetrack-frontend/blob/feat/phase-a-foundation/docs/CHECKPOINT_4_REPORT.md) supersedes earlier conflicting visual descriptions. Latest verification remains the softer-equity evidence; this report consolidation does not claim another test run. Coach/cloud-draft/legacy-theme debt, hosted preview 503 and physical Safari/iOS coverage remain explicit limitations. No merge/deployment.
+
+## Checkpoint 5 — regression and stabilization
+
+Current work; do not infer product approval or deployment readiness.
+
+| Work | Status | Evidence / next action |
+|---|---|---|
+| Baselines | Verified | 253 PostgreSQL passes / 21 Coach failures; cloud-draft Plan timeout; theme login timeout reproduced |
+| Coach streaming contracts | In progress | Convert stale POST mocks to realistic SSE; preserve every behavioral assertion and investigate application failures |
+| Cloud drafts | In progress | Missing JSON response headers in fixture verified; existing multi-device conflict/offline/cleanup test passes after fixture correction; real authenticated workflows still to validate |
+| Browser fixtures | In progress | Repair explicit authenticated/anonymous session state and current settings routes |
+| Complete financial/security/workflow regression | Planned | Full PostgreSQL and applicable serial browser runs |
+| Migration rehearsal | Planned | Isolated 0017 → 0018 with representative related data and old scoped clients |
+| Chart stability/WebKit | Planned | Preserve current paint/geometry; rerun matrix/edges and attempt available WebKit |
+| Hosted preview | In progress | No retained platform diagnostics available; external availability remains unverified |
+| Final report/Checkpoint 6 readiness | Planned | Publish logs, screenshots, reproducible commands and limitations |
+
+## Checkpoint 5 final technical handoff — supersedes the in-progress table
+
+| Work | Status | Current evidence / limitation |
+|---|---|---|
+| Coach regression and streaming defects | Verified | 284/0 full PostgreSQL suite; original 21 failures resolved, realistic fragmented SSE and 10 additional malformed/interrupted/cancellation cases |
+| Multi-device drafts | Verified | Fixture JSON header repair; genuine new-draft identity fix; edit/new conflict/offline/reload/cleanup and real authenticated notes/custom/image/user/journal/All-scope origin/tombstone checks pass |
+| Stale browser fixtures | Verified | 24 unique serial targets plus passing theme/cloud/real-drafts; initial and intermediate failures retained |
+| Financial/security/workflow regression | Verified | 53%/6R, 9 global fixtures, 6/6/11 queries; ownership/session/cache/import and existing workflow coverage pass; production configuration is not inferred from local tests |
+| Migrations/compatibility | Verified | Clean PostgreSQL migration run; representative related-data 0017→0018 rehearsal, old scoped reads and archive/restore; no unexpected migration |
+| Chart stability | Verified | 32 paired views unchanged; geometry/edge/missing/truncated/touch and both themes at 320/390/768/1440; no chart redesign |
+| WebKit/physical Safari | Blocked | Browser download policy denies CDNs; no physical-device claim |
+| Hosted preview | Blocked | Local binding/HTTP success verified, user-observed hosted 503 unresolved; no retained platform captures; committed local sample alternative verified |
+| Production deployment configuration | Planned | Four local check --deploy warnings retained; verify actual secret/session-cookie/HTTPS/HSTS/proxy configuration in Checkpoint 6 |
+| Product visual/release approval | Planned | Separate product-owner and independent final review; no merge/deployment |
+| Consolidated report and independent commands | Implemented | Backend docs/CHECKPOINT_5_REPORT.md and frontend docs/review/checkpoint-5; ready for Checkpoint 6 review with documented conditions |
+
+Existing Coach/cloud-draft/theme *known regression debt is resolved in tested scope*; historical records remain, not current failing claims. Persistent server chat history remains unsupported by the existing product (active-session/download only); scheduled task history is tested. This is not new functionality added during stabilization. Full Phase A approval remains open.
