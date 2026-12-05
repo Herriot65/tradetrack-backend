@@ -83,3 +83,11 @@ Verified: visible 1.5px equity outline; linear segments above 60 finite plotted 
 Verified: ten configured frontend test files, lint/build, 32 scope/page/theme/viewport browser views with unchanged KPI/status/table values, 28 edge-case combinations plus 320/768/1440px sweeps, and real built frontend → Django → isolated PostgreSQL integration without API mocks. Full backend suite was not rerun for this frontend follow-up. No runtime backend/model/API/migration/dependency changes. Existing 21 Coach failures, cloud-draft sync failure and legacy theme-fixture debt remain visible for Checkpoint 5. Product visual acceptance remains open; no merge/deployment.
 
 Current report: [frontend equity rendering](https://github.com/Herriot65/tradetrack-frontend/blob/feat/phase-a-foundation/docs/CHECKPOINT_4_ROUNDED_EQUITY.md). [Current screenshots and executed results](https://github.com/Herriot65/tradetrack-frontend/blob/feat/phase-a-foundation/docs/review/equity-detail/README.md).
+
+## Softer equity follow-up — current status
+
+Implemented and visually verified: monotone X for up to 60 finite plotted observations, preserving segment bounds and a continuous intermediate slope instead of forced flat tangents; above 60 remains linear as requested. The 1.5px boundary is retained at 48% opacity with muted equity-only green/loss colors and softer theme-aware fills. No smoothing of data values, resampling, blur, loss of endpoints, new financial calculation or drawdown change.
+
+Verified: ten configured frontend test files (eight geometry checks), lint/build, 32 scope/page/theme/viewport views with identical KPI/status/table values, 28 edge-case combinations plus width sweeps, and mixed/missing/empty/truncated touch scenarios. Current report/evidence: [softer equity screenshots and executed checks](https://github.com/Herriot65/tradetrack-frontend/blob/feat/phase-a-foundation/docs/review/equity-soft/README.md). Existing 21 Coach failures, cloud-draft and legacy-theme fixture debt remain for Checkpoint 5. Physical Safari/iOS untested; product visual acceptance remains open. No merge/deployment or backend runtime/API/model/migration/dependency changes.
+
+The softer-equity follow-up also passes the real built frontend → Django → isolated PostgreSQL browser acceptance without API mocks. Full backend suite not rerun; historical Coach failures remain visible.
