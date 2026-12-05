@@ -273,8 +273,12 @@ def generate_reply(journal, instructions, configuration, history=None, previous_
                                     break
                                 try:
                                     choice = json.loads(raw)["choices"][0]
+                                    if not isinstance(choice, dict):
+                                        raise ValueError("Invalid provider choice")
                                     completed = completed or choice.get("finish_reason") in {"stop", "tool_calls"}
                                     delta = choice.get("delta", {})
+                                    if not isinstance(delta, dict):
+                                        raise ValueError("Invalid provider delta")
                                 except (ValueError, KeyError, IndexError, TypeError):
                                     continue
                                 if isinstance(delta.get("extra_content"), dict):
@@ -285,13 +289,22 @@ def generate_reply(journal, instructions, configuration, history=None, previous_
                                     streamed_text = True
                                     if on_delta:
                                         on_delta({"type": "delta", "text": piece})
-                                for call in delta.get("tool_calls", []):
+                                calls = delta.get("tool_calls", [])
+                                if not isinstance(calls, list):
+                                    raise ValueError("Invalid provider tool calls")
+                                for call in calls:
+                                    if not isinstance(call, dict) or type(call.get("index")) is not int or call["index"] < 0:
+                                        raise ValueError("Invalid provider tool index")
+                                    if call["index"] not in tool_calls and len(tool_calls) >= 8:
+                                        raise ValueError("Tool call limit exceeded")
                                     item = tool_calls.setdefault(call["index"], {"id": "", "type": "function", "function": {"name": "", "arguments": ""}})
                                     if call.get("id"):
                                         item["id"] = call["id"]
                                     if isinstance(call.get("extra_content"), dict):
                                         item.setdefault("extra_content", {}).update(call["extra_content"])
                                     function = call.get("function", {})
+                                    if not isinstance(function, dict) or any(not isinstance(function.get(key, ""), str) for key in ("name", "arguments")):
+                                        raise ValueError("Invalid provider function delta")
                                     item["function"]["name"] += function.get("name", "")
                                     item["function"]["arguments"] += function.get("arguments", "")
                             if not completed:

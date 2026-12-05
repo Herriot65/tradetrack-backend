@@ -40,6 +40,9 @@ def test_coach_uses_streaming_transport_and_delivers_deltas(settings):
 @pytest.mark.parametrize('body',[
     'data: {"choices":[{"delta":{"content":"Partial unverified response"}}]}\n\n',
     'data: not-json\n\ndata: [DONE]\n\n',
+    'data: {"choices":[{"delta":null}]}\n\ndata: [DONE]\n\n',
+    'data: {"choices":[{"delta":{"tool_calls":["bad"]}}]}\n\ndata: [DONE]\n\n',
+    'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":null}]}}]}\n\ndata: [DONE]\n\n',
     'data: {"choices":[]}\n\ndata: [DONE]\n\n',
 ])
 def test_incomplete_or_malformed_stream_is_not_a_success(settings,body):
