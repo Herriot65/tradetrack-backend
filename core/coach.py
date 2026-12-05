@@ -162,7 +162,7 @@ def tool_schema(name, description, properties=None, required=None):
     return {"type": "function", "function": {"name": name, "description": description, "parameters": {"type": "object", "properties": properties or {}, "required": required or [], "additionalProperties": False}}}
 
 
-def generate_reply(journal, instructions, configuration, history=None, previous_scope=None, scheduled=False, on_delta=None):
+def generate_reply(journal, instructions, configuration, history=None, previous_scope=None, scheduled=False, on_delta=None, should_cancel=None):
     from users.coach_settings import connection_for
     try:
         connection = connection_for(journal.user)
@@ -229,6 +229,8 @@ def generate_reply(journal, instructions, configuration, history=None, previous_
     try:
         with httpx.Client(timeout=45) as client:
             for step in range(8):
+                if should_cancel and should_cancel():
+                    raise CoachUnavailable("Coach generation cancelled.", "coach_cancelled")
                 payload = {"model": connection.model, "messages": messages, "tools": tools, "tool_choice": "auto" if step < 7 else "none"}
                 if connection.provider == "gemini":
                     # Gemini's compatible API uses max_tokens, including thinking.
@@ -259,16 +261,24 @@ def generate_reply(journal, instructions, configuration, history=None, previous_
                                 response.read()
                                 response.raise_for_status()
                             tool_calls = {}
+                            completed = False
                             for line in response.iter_lines():
+                                if should_cancel and should_cancel():
+                                    raise CoachUnavailable("Coach generation cancelled.", "coach_cancelled")
                                 if not line.startswith("data:"):
                                     continue
                                 raw = line[5:].strip()
                                 if raw == "[DONE]":
+                                    completed = True
                                     break
                                 try:
-                                    delta = json.loads(raw)["choices"][0].get("delta", {})
+                                    choice = json.loads(raw)["choices"][0]
+                                    completed = completed or choice.get("finish_reason") in {"stop", "tool_calls"}
+                                    delta = choice.get("delta", {})
                                 except (ValueError, KeyError, IndexError, TypeError):
                                     continue
+                                if isinstance(delta.get("extra_content"), dict):
+                                    message.setdefault("extra_content", {}).update(delta["extra_content"])
                                 if isinstance(delta.get("content"), str):
                                     piece = delta["content"]
                                     message["content"] += piece
@@ -279,10 +289,16 @@ def generate_reply(journal, instructions, configuration, history=None, previous_
                                     item = tool_calls.setdefault(call["index"], {"id": "", "type": "function", "function": {"name": "", "arguments": ""}})
                                     if call.get("id"):
                                         item["id"] = call["id"]
+                                    if isinstance(call.get("extra_content"), dict):
+                                        item.setdefault("extra_content", {}).update(call["extra_content"])
                                     function = call.get("function", {})
                                     item["function"]["name"] += function.get("name", "")
                                     item["function"]["arguments"] += function.get("arguments", "")
+                            if not completed:
+                                raise ValueError("Incomplete provider stream")
                             if tool_calls:
+                                if not message["content"]:
+                                    message["content"] = None
                                 message["tool_calls"] = [tool_calls[index] for index in sorted(tool_calls)]
                     if should_retry:
                         execution_time.sleep(1)
